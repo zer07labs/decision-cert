@@ -10,14 +10,18 @@ use std::{collections::BTreeMap, path::PathBuf};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use decision_cert::{
     canonical, certificate_id, tenant_keys_from_json, timestamp, verify, verify_document,
-    verify_for_tenant, CertError, Verified,
+    verify_for_tenant, verify_sequential, verify_sequential_document, CertError, Verified,
 };
 
-/// A fixture's verdict: for its expected tenant when it has one (v1.5), else with `verify`.
+/// A fixture's verdict: for its expected tenant, flow and environment when it has them (v1.6), for its
+/// expected tenant when it has one (v1.5), else with `verify`.
 fn verdict(f: &serde_json::Value, cert: &serde_json::Value) -> Result<Verified, CertError> {
-    match f["tenant"].as_str() {
-        Some(tenant) => verify_for_tenant(cert, tenant, &tenant_keys_from_json(&f["keys"])?),
-        None => {
+    match (f["tenant"].as_str(), f["flow"].as_str(), f["env"].as_str()) {
+        (Some(tenant), Some(flow), Some(env)) => {
+            verify_sequential(cert, tenant, &tenant_keys_from_json(&f["keys"])?, flow, env)
+        }
+        (Some(tenant), _, _) => verify_for_tenant(cert, tenant, &tenant_keys_from_json(&f["keys"])?),
+        (None, _, _) => {
             let keys: BTreeMap<String, String> = serde_json::from_value(f["keys"].clone()).unwrap();
             verify(cert, &keys)
         }
@@ -98,6 +102,56 @@ fn rust_and_python_agree_on_every_v1_5_fixture() {
     assert!(set.iter().any(|(_, f)| f["valid"].as_bool().unwrap()
         && f["certificate"]["spec"] == "decision-certificate.v1.4"));
     agree_on(set);
+}
+
+#[test]
+fn rust_and_python_agree_on_every_v1_6_fixture() {
+    let set = fixtures("v1.6", 70);
+    assert!(set.iter().all(|(_, f)| f["flow"].is_string() && f["env"].is_string()));
+    assert!(set
+        .iter()
+        .any(|(_, f)| f["valid"] == true && f["certificate"]["spec"] == "decision-certificate.v1.6"));
+    agree_on(set);
+}
+
+/// `verify` and `verify_for_tenant` refuse a v1.6 certificate, so a consumer that only upgrades the crate
+/// cannot accept one without the flow and environment checks; `verify_sequential` reads it, and its
+/// document form agrees with it at the certificate's own times.
+#[test]
+fn only_verify_sequential_reads_a_v1_6_certificate() {
+    let want =
+        "a v1.6 certificate is verified with its expected tenant, flow and environment (verify_sequential)";
+    for (name, f) in fixtures("v1.6", 70)
+        .into_iter()
+        .filter(|(_, f)| f["valid"] == true)
+    {
+        let cert = &f["certificate"];
+        let keys = tenant_keys_from_json(&f["keys"]).unwrap();
+        let tenant = f["tenant"].as_str().unwrap();
+        let (flow, env) = (f["flow"].as_str().unwrap(), f["env"].as_str().unwrap());
+        let e = verify_for_tenant(cert, tenant, &keys).unwrap_err();
+        assert_eq!(e.to_string(), format!("certificate is not a valid decision certificate: {want}"), "{name}");
+        let flat: BTreeMap<String, String> = keys.iter().map(|(k, v)| (k.clone(), v.key.clone())).collect();
+        let e = verify(cert, &flat).unwrap_err();
+        assert!(e.to_string().contains(want), "{name}: {e}");
+        let v = verify_sequential(cert, tenant, &keys, flow, env).unwrap();
+        let s = v.sequential().unwrap();
+        assert_eq!((s.flow.as_str(), s.env.as_str()), (flow, env), "{name}");
+        assert_eq!(v.tenant(), Some(tenant), "{name}");
+        for at in ["fitted_at", "expires_at"] {
+            let now = timestamp(cert[at].as_str().unwrap()).unwrap();
+            let d = verify_sequential_document(cert, tenant, &keys, flow, env, now);
+            assert_eq!(d.certificate_id.as_deref(), Some(v.id.as_str()), "{name}");
+            let x = d.expiry.unwrap();
+            assert_eq!(x.expired, at == "expires_at", "{name} at {at}");
+            assert_eq!(d.verification.unwrap(), v, "{name}");
+            // verify_document is verify_for_tenant's: it refuses v1.6
+            assert!(verify_document(cert, tenant, &keys, now).verification.is_err(), "{name}");
+        }
+        // an expected flow or environment outside the reference form
+        let e = verify_sequential(cert, tenant, &keys, "a b", env).unwrap_err();
+        assert!(e.to_string().contains("expected flow and environment must be"), "{name}: {e}");
+    }
 }
 
 /// `verify` keeps its meaning for v1 to v1.4 and refuses a v1.5 certificate, which binds a tenant;
@@ -431,6 +485,11 @@ fn every_v1_4_schema_invalid_mutation_is_rejected() {
 #[test]
 fn every_v1_5_schema_invalid_mutation_is_rejected() {
     rejects_every_mutation("v1.5/mutations/schema_invalid.json");
+}
+
+#[test]
+fn every_v1_6_schema_invalid_mutation_is_rejected() {
+    rejects_every_mutation("v1.6/mutations/schema_invalid.json");
 }
 
 fn rejects_every_mutation(rel: &str) {

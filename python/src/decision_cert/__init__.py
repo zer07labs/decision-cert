@@ -87,6 +87,7 @@ from ._log import (
 from ._map import MAP_KINDS, confidence, probabilities
 from ._monitor import Histogram, ShiftScore, bin_of, chi2_sf, shift_score
 from ._pack import PACK_FORMAT, Check, Limits, PackError, PackReport, measured_cases_hash, verify_pack
+from ._sequential import crossed
 from ._verify import (
     ABSTAIN_ALL,
     SPEC,
@@ -95,10 +96,12 @@ from ._verify import (
     SPEC_V1_3,
     SPEC_V1_4,
     SPEC_V1_5,
+    SPEC_V1_6,
     SPECS,
     V1_2_FIELDS,
     V1_3_FIELDS,
     V1_5_FIELDS,
+    V1_6_FIELDS,
     BadKey,
     BadSignature,
     CertError,
@@ -107,6 +110,8 @@ from ._verify import (
     TrustedKey,
     UntrustedKey,
     Verified,
+    WrongEnv,
+    WrongFlow,
     WrongTenant,
     canonical,
     certificate_id,
@@ -114,11 +119,13 @@ from ._verify import (
     key_id,
     loads,
     signed_bytes_v1_5,
+    signed_bytes_v1_6,
     tenant_keys_from_json,
     threshold_for,
     timestamp,
     verify,
     verify_for_tenant,
+    verify_sequential,
 )
 
 __version__ = "0.9.1"
@@ -134,9 +141,11 @@ __all__ = [
     "SPEC_V1_3",
     "SPEC_V1_4",
     "SPEC_V1_5",
+    "SPEC_V1_6",
     "V1_2_FIELDS",
     "V1_3_FIELDS",
     "V1_5_FIELDS",
+    "V1_6_FIELDS",
     "BadKey",
     "BadSignature",
     "CertError",
@@ -165,6 +174,8 @@ __all__ = [
     "TrustedKey",
     "UntrustedKey",
     "Verified",
+    "WrongEnv",
+    "WrongFlow",
     "WrongTenant",
     "__version__",
     "apply_policy",
@@ -180,6 +191,7 @@ __all__ = [
     "chi2_sf",
     "confidence",
     "cosignature_line",
+    "crossed",
     "is_expired",
     "key_id",
     "leaf_hash",
@@ -193,6 +205,7 @@ __all__ = [
     "probabilities",
     "shift_score",
     "signed_bytes_v1_5",
+    "signed_bytes_v1_6",
     "tenant_keys_from_json",
     "threshold_for",
     "timestamp",
@@ -202,4 +215,5 @@ __all__ = [
     "verify_consistency",
     "verify_for_tenant",
     "verify_pack",
+    "verify_sequential",
 ]

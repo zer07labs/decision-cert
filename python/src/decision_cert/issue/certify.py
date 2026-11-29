@@ -84,11 +84,14 @@ SPEC_V1_2 = "decision-certificate.v1.2"
 SPEC_V1_3 = "decision-certificate.v1.3"  # v1.2 + the automated options (P1) and cannot_tell hashed (C1)
 SPEC_V1_4 = "decision-certificate.v1.4"  # v1.3 + the cost risk `selective_cost` (Hoeffding-Bentkus)
 SPEC_V1_5 = "decision-certificate.v1.5"  # v1.4 + tenant and signer, signed over bytes that bind the tenant
+SPEC_V1_6 = "decision-certificate.v1.6"  # v1.5 + the sequential block; signed here, not yet issued from records
 SPEC = SPEC_V1_2  # what this issuer writes by default
 SPECS = (SPEC_V1, SPEC_V1_1, SPEC_V1_2, SPEC_V1_3, SPEC_V1_4, SPEC_V1_5)
 V1_4_ON = (SPEC_V1_4, SPEC_V1_5)  # the specs with v1.4's fields
 V1_3_ON = (SPEC_V1_3, *V1_4_ON)  # the specs with v1.3's fields
 V1_2_ON = (SPEC_V1_2, *V1_3_ON)  # the specs with v1.2's fields
+# The specs whose signature binds the tenant, and their signed bytes' context strings (v1.5 §3, v1.6 §3).
+CONTEXTS = {SPEC_V1_5: "decision-cert/certificate.v1.5", SPEC_V1_6: "decision-cert/certificate.v1.6"}
 TENANT_RE = re.compile(r"[A-Za-z0-9._:-]{1,128}")  # v1.5: a tenant id
 KEY_ID_RE = re.compile(r"ed25519:[0-9a-f]{16}")  # a key id's form, as v1.5's signer.host
 HISTOGRAM_BINS = 20  # v1.2: bins at the 20-quantiles of the temperature split's confidences
@@ -107,7 +110,7 @@ class TooFewCases(CertError):
 
 
 def schema(spec: str = SPEC) -> dict[str, Any]:
-    if spec not in SPECS:
+    if spec not in (*SPECS, SPEC_V1_6):
         raise CertError(f"unknown spec {spec!r}; this issuer writes {' or '.join(SPECS)}")
     text = resources.files("decision_cert.issue").joinpath(f"{spec}.schema.json").read_text(encoding="utf-8")
     return cast(dict[str, Any], json.loads(text))
@@ -144,17 +147,19 @@ def canonical(obj: Any) -> bytes:
 def signed_bytes(body: dict[str, Any], tenant: str | None = None) -> bytes:
     """The bytes a certificate's signature covers: the JCS bytes of the body (the certificate without
     `signature`) for v1 to v1.4; for v1.5, `"decision-cert/certificate.v1.5" 0x0A tenant 0x0A` before them,
-    with the body's own `tenant` unless `tenant` is given (spec v1.5 §3)."""
-    if body.get("spec") != SPEC_V1_5:
+    with the body's own `tenant` unless `tenant` is given (spec v1.5 §3); for v1.6 the same with its own
+    context string, `"decision-cert/certificate.v1.6"` (spec v1.6 §3)."""
+    context = CONTEXTS.get(str(body.get("spec")))
+    if context is None:
         return canonical(body)
     t = body.get("tenant") if tenant is None else tenant
     if not isinstance(t, str) or not TENANT_RE.fullmatch(t):
         raise CertError(f"tenant {t!r} must be 1 to 128 characters of A-Z a-z 0-9 . _ : -")
-    return f"decision-cert/certificate.v1.5\n{t}\n".encode() + canonical(body)
+    return f"{context}\n{t}\n".encode() + canonical(body)
 
 
 def sign(cert: dict[str, Any], key: Ed25519PrivateKey, *, tenant: str | None = None) -> dict[str, Any]:
-    """`cert` signed with `key`. A v1.5 certificate is signed over its tenant-bound bytes (`signed_bytes`);
+    """`cert` signed with `key`. A v1.5 or v1.6 certificate is signed over its tenant-bound bytes (`signed_bytes`);
     `tenant` overrides the certificate's own in the prefix (for test material only)."""
     body = {k: v for k, v in cert.items() if k != "signature"}
     body["signer_key_id"] = key_id(key.public_key())

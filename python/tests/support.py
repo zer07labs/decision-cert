@@ -42,13 +42,15 @@ def resign(cert: dict[str, Any]) -> dict[str, Any]:
 
 
 def resign_for(cert: dict[str, Any], tenant: str) -> dict[str, Any]:
-    """`cert` signed by KEY as a v1.5 issuer for `tenant` signs it: over the tenant-bound bytes when its
-    `spec` is v1.5, else over the bare JCS bytes."""
+    """`cert` signed by KEY as an issuer for `tenant` signs it: over the tenant-bound bytes when its `spec` is
+    v1.5 or v1.6 (each with its own context string), else over the bare JCS bytes."""
     body = {k: v for k, v in cert.items() if k != "signature"}
     body["signer_key_id"] = KID
     msg = dc.canonical(body)
     if body.get("spec") == dc.SPEC_V1_5:
         msg = dc.signed_bytes_v1_5(tenant, msg)
+    elif body.get("spec") == dc.SPEC_V1_6:
+        msg = dc.signed_bytes_v1_6(tenant, msg)
     return {**body, "signature": b64url_encode(KEY.sign(msg))}
 
 

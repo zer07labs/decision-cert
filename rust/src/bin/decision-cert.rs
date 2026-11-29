@@ -1,4 +1,4 @@
-//! `decision-cert verify <cert.json> --keys <keys.json> [--tenant <tenant>] [--now <ts>]`
+//! `decision-cert verify <cert.json> --keys <keys.json> [--tenant <tenant> [--flow <flow> --env <env>]] [--now <ts>]`
 //!
 //! Exit 0: the certificate verifies against the trusted keys and has not expired at `--now`
 //! (default: the current time); its id is printed on stdout.
@@ -6,7 +6,9 @@
 //! Exit 2: usage error, an unreadable file, or a keys file that is not a JSON object of strings
 //! (with `--tenant`: of key entries, spec v1.5 §4).
 //! With `--tenant`, the certificate is verified for that expected tenant (any spec; a v1.5
-//! certificate needs it). `python -m decision_cert verify` behaves the same.
+//! certificate needs it). With `--flow` and `--env` as well, it is verified as a v1.6 certificate for
+//! that tenant, flow and environment (spec v1.6 §4; only a v1.6 certificate, which needs them).
+//! `python -m decision_cert verify` behaves the same.
 //!
 //! `decision-cert verify-bundle <bundle.json> --trust <log-trust.json>` and
 //! `decision-cert verify-consistency <consistency.json> --trust <log-trust.json>` check an inclusion
@@ -46,6 +48,12 @@ enum Command {
         /// The tenant the certificate must be for (spec v1.5); its keys are the --keys file.
         #[arg(long)]
         tenant: Option<String>,
+        /// The flow a v1.6 certificate must be for (spec v1.6 §4); needs --tenant and --env.
+        #[arg(long, requires_all = ["tenant", "env"])]
+        flow: Option<String>,
+        /// The environment a v1.6 certificate must be for (spec v1.6 §4); needs --tenant and --flow.
+        #[arg(long, requires_all = ["tenant", "flow"])]
+        env: Option<String>,
         /// The time to check expiry at, `YYYY-MM-DDTHH:MM:SSZ` (default: now).
         #[arg(long)]
         now: Option<String>,
@@ -76,13 +84,15 @@ fn main() -> ExitCode {
             return ExitCode::from(if e.use_stderr() { 2 } else { 0 });
         }
     };
-    let (cert, keys, tenant, now) = match cli.command {
+    let (cert, keys, tenant, scope, now) = match cli.command {
         Command::Verify {
             cert,
             keys,
             tenant,
+            flow,
+            env,
             now,
-        } => (cert, keys, tenant, now),
+        } => (cert, keys, tenant, flow.zip(env), now),
         Command::VerifyBundle { bundle, trust } => {
             return inclusion(
                 &bundle,
@@ -100,7 +110,8 @@ fn main() -> ExitCode {
             )
         }
     };
-    match run(&cert, &keys, tenant.as_deref(), now.as_deref()) {
+    let scope = scope.as_ref().map(|(f, e)| (f.as_str(), e.as_str()));
+    match run(&cert, &keys, tenant.as_deref(), scope, now.as_deref()) {
         Ok(id) => {
             println!("{id}");
             ExitCode::SUCCESS
@@ -182,6 +193,7 @@ fn run(
     cert: &std::path::Path,
     keys: &std::path::Path,
     tenant: Option<&str>,
+    scope: Option<(&str, &str)>,
     now: Option<&str>,
 ) -> Result<String, Failure> {
     let read = |p: &std::path::Path| {
@@ -221,7 +233,10 @@ fn run(
     })?;
     let v = match &keys {
         Keys::Flat(k) => decision_cert::verify(&value, k),
-        Keys::Tenant(t, k) => decision_cert::verify_for_tenant(&value, t, k),
+        Keys::Tenant(t, k) => match scope {
+            Some((flow, env)) => decision_cert::verify_sequential(&value, t, k, flow, env),
+            None => decision_cert::verify_for_tenant(&value, t, k),
+        },
     }
     .map_err(|e| Failure::Rejected(e.to_string()))?;
     if v.is_expired(now) {

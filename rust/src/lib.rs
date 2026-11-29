@@ -2,7 +2,8 @@
 //! (spec/decision-certificate.v1.md), `decision-certificate.v1.1` (spec/decision-certificate.v1.1.md)
 //! `decision-certificate.v1.2` (spec/decision-certificate.v1.2.md), `decision-certificate.v1.3`
 //! (spec/decision-certificate.v1.3.md), `decision-certificate.v1.4` (spec/decision-certificate.v1.4.md)
-//! and `decision-certificate.v1.5` (spec/decision-certificate.v1.5.md).
+//! `decision-certificate.v1.5` (spec/decision-certificate.v1.5.md) and `decision-certificate.v1.6`
+//! (spec/decision-certificate.v1.6.md).
 //!
 //! Verification canonicalises the JSON value exactly as received (RFC 8785, JCS), never a
 //! re-serialised struct, so number formatting can't drift from the issuer's. The typed
@@ -24,6 +25,11 @@
 //! the tenant the consumer expects and that tenant's moded keys: [`verify_for_tenant`]. [`verify`]
 //! keeps its meaning for v1 to v1.4 and refuses a v1.5 certificate.
 //!
+//! A v1.6 certificate is a sequential, anytime-valid measurement over the records of a
+//! pre-registered attempt in one flow and environment ([`sequential`]). It is verified only on
+//! request, with the expected tenant, flow and environment: [`verify_sequential`].
+//! [`verify_for_tenant`] refuses it, so a consumer that only upgrades the crate never accepts one.
+//!
 //! [`inclusion`] checks `decision-cert-inclusion.v1`
 //! (spec/decision-cert-inclusion.v1.md) offline: a bundle showing that a tenant's
 //! transparency log recorded a leaf in a checkpoint its witnesses cosigned
@@ -34,9 +40,11 @@
 pub mod inclusion;
 mod map;
 mod monitor;
+pub mod sequential;
 
 pub use map::{confidence, probabilities, MAP_KINDS};
 pub use monitor::{bin_of, chi2_sf, shift_score, ShiftScore};
+pub use sequential::Sequential;
 /// The UTC time type of [`timestamp`], [`Verified::expires_at`] and [`Verified::is_expired`],
 /// re-exported so a caller need not depend on `time` to name it.
 pub use time::UtcDateTime;
@@ -63,11 +71,18 @@ pub const SPEC_V1_4: &str = "decision-certificate.v1.4";
 /// The `spec` of a v1.5 certificate: v1.4, plus `tenant` and `signer`, signed over bytes that bind
 /// the tenant.
 pub const SPEC_V1_5: &str = "decision-certificate.v1.5";
+/// The `spec` of a v1.6 certificate: v1.5's fields, with fixed values for the calibration split, and
+/// the `sequential` block; method `confidence_sequence`, risk `automated_error`.
+pub const SPEC_V1_6: &str = "decision-certificate.v1.6";
 /// Every `spec` this verifier accepts. v1 and v1.1 have the same fields; v1.2 adds some, v1.3 more,
 /// v1.4 more again, v1.5 more again.
-pub const SPECS: [&str; 6] = [SPEC, SPEC_V1_1, SPEC_V1_2, SPEC_V1_3, SPEC_V1_4, SPEC_V1_5];
+pub const SPECS: [&str; 7] = [
+    SPEC, SPEC_V1_1, SPEC_V1_2, SPEC_V1_3, SPEC_V1_4, SPEC_V1_5, SPEC_V1_6,
+];
 /// The context string a v1.5 signature's bytes start with (spec v1.5 §3).
 pub const CONTEXT_V1_5: &str = "decision-cert/certificate.v1.5";
+/// The context string a v1.6 signature's bytes start with (spec v1.6 §3).
+pub const CONTEXT_V1_6: &str = "decision-cert/certificate.v1.6";
 /// The longest `tenant` (spec v1.5 §2).
 pub const MAX_TENANT: usize = 128;
 /// Most bins a `confidence_bins` may define.
@@ -92,6 +107,12 @@ pub enum CertError {
     /// the certificate's signer mode, or its `host` is not the certificate's.
     #[error("trusted key {0} may not sign in this mode")]
     KeyMode(String),
+    /// v1.6 check 5: the certificate's `sequential.flow` is not the flow the verifier expects.
+    #[error("certificate is for flow {0}, not the expected flow")]
+    WrongFlow(String),
+    /// v1.6 check 6: the certificate's `sequential.env` is not the environment the verifier expects.
+    #[error("certificate is for environment {0}, not the expected environment")]
+    WrongEnv(String),
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -298,6 +319,10 @@ pub struct Certificate {
     /// v1.5 only: who signed, the tenant as operator or a hosting service for it.
     #[serde(default, deserialize_with = "present")]
     pub signer: Option<Signer>,
+    /// v1.6 only (absent before v1.6): the attempt, its pre-registration, records and per-class
+    /// results.
+    #[serde(default, deserialize_with = "present")]
+    pub sequential: Option<Sequential>,
 }
 
 /// A field that may be absent (with `default`, as None) but, when present, is read as `T`: so a
@@ -392,6 +417,12 @@ impl Verified {
         self.cert.cost.as_ref().and_then(|c| c.as_ref())
     }
 
+    /// A v1.6 certificate's attempt, pre-registration citation, records and per-class results; None
+    /// before v1.6.
+    pub fn sequential(&self) -> Option<&Sequential> {
+        self.cert.sequential.as_ref()
+    }
+
     /// A v1.5 certificate's tenant (equal to the expected tenant it was verified with); None before
     /// v1.5.
     pub fn tenant(&self) -> Option<&str> {
@@ -413,7 +444,8 @@ impl Verified {
             || self.cert.spec == SPEC_V1_2
             || self.cert.spec == SPEC_V1_3
             || self.cert.spec == SPEC_V1_4
-            || self.cert.spec == SPEC_V1_5;
+            || self.cert.spec == SPEC_V1_5
+            || self.cert.spec == SPEC_V1_6;
         (defined && scores.len() == self.cert.options.len())
             .then(|| probabilities(&self.cert.calibration_map, scores))
             .flatten()
@@ -451,7 +483,8 @@ pub fn key_id(key: &VerifyingKey) -> String {
 /// Verify `v` against `keys` (key id → base64url raw public key) and read it.
 ///
 /// For v1 to v1.4. A v1.5 certificate binds a tenant, so it is refused here; verify it with the
-/// tenant the consumer expects, [`verify_for_tenant`].
+/// tenant the consumer expects, [`verify_for_tenant`]. A v1.6 certificate is refused too
+/// ([`verify_sequential`]).
 pub fn verify(
     v: &serde_json::Value,
     keys: &BTreeMap<String, String>,
@@ -461,6 +494,9 @@ pub fn verify(
         return Err(CertError::Invalid(
             "a v1.5 certificate is verified with its expected tenant (verify_for_tenant)".into(),
         ));
+    }
+    if cert.spec == SPEC_V1_6 {
+        return Err(CertError::Invalid(V1_6_ONLY_SEQUENTIAL.into()));
     }
     let raw = keys
         .get(&cert.signer_key_id)
@@ -541,18 +577,18 @@ pub fn tenant_keys_from_json(v: &serde_json::Value) -> Result<TenantKeys, CertEr
 /// a hosted entry with the certificate's `host` (check 3, [`CertError::KeyMode`]); and the signature
 /// verifies strictly over `"decision-cert/certificate.v1.5" 0x0A tenant 0x0A JCS(body)`, built with
 /// the expected `tenant` (check 4). A v1 to v1.4 certificate binds no tenant: it verifies as with
-/// [`verify`], and only under an `operator` entry.
+/// [`verify`], and only under an `operator` entry. A v1.6 certificate is refused: it is verified
+/// with its expected flow and environment, [`verify_sequential`].
 pub fn verify_for_tenant(
     v: &serde_json::Value,
     tenant: &str,
     keys: &TenantKeys,
 ) -> Result<Verified, CertError> {
-    if !tenant_ok(tenant) {
-        return Err(CertError::Invalid(format!(
-            "the expected tenant must be 1 to {MAX_TENANT} characters of A-Z a-z 0-9 . _ : -"
-        )));
-    }
+    expect_tenant(tenant)?;
     let (obj, cert) = read(v)?;
+    if cert.spec == SPEC_V1_6 {
+        return Err(CertError::Invalid(V1_6_ONLY_SEQUENTIAL.into()));
+    }
     let kid = &cert.signer_key_id;
     if cert.spec != SPEC_V1_5 {
         let entry = keys
@@ -565,10 +601,83 @@ pub fn verify_for_tenant(
         check_signature(&key, &cert, &bare_body(obj)?)?;
         return verified(v, cert);
     }
+    tenant_bound(obj, cert, tenant, keys, CONTEXT_V1_5)
+}
+
+/// Why [`verify`] and [`verify_for_tenant`] refuse a v1.6 certificate.
+const V1_6_ONLY_SEQUENTIAL: &str =
+    "a v1.6 certificate is verified with its expected tenant, flow and environment (verify_sequential)";
+
+/// The expected tenant's form (spec v1.5 §4).
+fn expect_tenant(tenant: &str) -> Result<(), CertError> {
+    if tenant_ok(tenant) {
+        Ok(())
+    } else {
+        Err(CertError::Invalid(format!(
+            "the expected tenant must be 1 to {MAX_TENANT} characters of A-Z a-z 0-9 . _ : -"
+        )))
+    }
+}
+
+/// Verify `v`, a `decision-certificate.v1.6`, for the expected `tenant`, `flow` and `env` (spec
+/// v1.6 §4), and read it.
+///
+/// The schema, every v1.5 check and v1.6's checks beyond the schema (spec v1.6 §2.6, among them that
+/// every pre-registered class crossed, [`sequential::crossed`]); then v1.5's checks 1 to 4 with the
+/// v1.6 signed bytes, `"decision-cert/certificate.v1.6" 0x0A tenant 0x0A JCS(body)` built with the
+/// expected `tenant`; then check 5, `sequential.flow` equals `flow` ([`CertError::WrongFlow`]), and
+/// check 6, `sequential.env` equals `env` ([`CertError::WrongEnv`]). Any other spec is refused.
+pub fn verify_sequential(
+    v: &serde_json::Value,
+    tenant: &str,
+    keys: &TenantKeys,
+    flow: &str,
+    env: &str,
+) -> Result<Verified, CertError> {
+    expect_tenant(tenant)?;
+    if !tenant_ok(flow) || !tenant_ok(env) {
+        return Err(CertError::Invalid(format!(
+            "the expected flow and environment must be 1 to {MAX_TENANT} characters of A-Z a-z 0-9 . _ : -"
+        )));
+    }
+    let (obj, cert) = read(v)?;
+    if cert.spec != SPEC_V1_6 {
+        return Err(CertError::Invalid(format!(
+            "verify_sequential verifies a {SPEC_V1_6} certificate, not {}",
+            cert.spec
+        )));
+    }
+    let verified = tenant_bound(obj, cert, tenant, keys, CONTEXT_V1_6)?;
+    // check() has made `sequential` present
+    let (own_flow, own_env) = verified
+        .cert
+        .sequential
+        .as_ref()
+        .map(|s| (s.flow.clone(), s.env.clone()))
+        .unwrap_or_default();
+    if own_flow != flow {
+        return Err(CertError::WrongFlow(own_flow));
+    }
+    if own_env != env {
+        return Err(CertError::WrongEnv(own_env));
+    }
+    Ok(verified)
+}
+
+/// v1.5's checks 1 to 4 for a certificate that binds its tenant (v1.5 or v1.6), with the signed
+/// bytes' context string.
+fn tenant_bound(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    cert: Certificate,
+    tenant: &str,
+    keys: &TenantKeys,
+    context: &str,
+) -> Result<Verified, CertError> {
+    let kid = &cert.signer_key_id;
     // check() has made both present, the tenant well-formed and the signer one of the two modes
     let (Some(own), Some(signer)) = (&cert.tenant, &cert.signer) else {
         return Err(CertError::Invalid(
-            "a v1.5 certificate needs tenant and signer".into(),
+            "a certificate that binds its tenant needs tenant and signer".into(),
         ));
     };
     if own != tenant {
@@ -586,10 +695,10 @@ pub fn verify_for_tenant(
     if !allowed {
         return Err(CertError::KeyMode(kid.clone()));
     }
-    let mut msg = format!("{CONTEXT_V1_5}\n{tenant}\n").into_bytes();
+    let mut msg = format!("{context}\n{tenant}\n").into_bytes();
     msg.extend(bare_body(obj)?);
     check_signature(&key, &cert, &msg)?;
-    verified(v, cert)
+    verified_obj(obj, cert)
 }
 
 /// A verified certificate's expiry at the caller's `now` ([`Verified::is_expired`]).
@@ -628,7 +737,27 @@ pub fn verify_document(
     keys: &TenantKeys,
     now: UtcDateTime,
 ) -> DocumentVerdict {
-    let verification = verify_for_tenant(v, tenant, keys);
+    document_verdict(v, verify_for_tenant(v, tenant, keys), now)
+}
+
+/// [`verify_document`] for a v1.6 certificate: [`verify_sequential`] with the expected `flow` and
+/// `env`, the expiry at the caller's `now`, and the recomputed id, as separate results.
+pub fn verify_sequential_document(
+    v: &serde_json::Value,
+    tenant: &str,
+    keys: &TenantKeys,
+    flow: &str,
+    env: &str,
+    now: UtcDateTime,
+) -> DocumentVerdict {
+    document_verdict(v, verify_sequential(v, tenant, keys, flow, env), now)
+}
+
+fn document_verdict(
+    v: &serde_json::Value,
+    verification: Result<Verified, CertError>,
+    now: UtcDateTime,
+) -> DocumentVerdict {
     let expiry = verification.as_ref().ok().map(|x| Expiry {
         now,
         expires_at: x.expires_at,
@@ -683,6 +812,13 @@ fn check_signature(key: &VerifyingKey, cert: &Certificate, msg: &[u8]) -> Result
         .map_err(|_| CertError::BadSignature)
 }
 
+fn verified_obj(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    cert: Certificate,
+) -> Result<Verified, CertError> {
+    verified(&serde_json::Value::Object(obj.clone()), cert)
+}
+
 fn verified(v: &serde_json::Value, cert: Certificate) -> Result<Verified, CertError> {
     Ok(Verified {
         id: certificate_id(v)?,
@@ -714,7 +850,7 @@ fn check(c: &Certificate) -> Result<(), CertError> {
     let open = |x: f64| x > 0.0 && x < 1.0;
     let threshold = |x: f64| (0.0..=ABSTAIN_ALL).contains(&x);
     if !SPECS.contains(&c.spec.as_str()) {
-        return bad("spec is not decision-certificate.v1, decision-certificate.v1.1, decision-certificate.v1.2, decision-certificate.v1.3, decision-certificate.v1.4 or decision-certificate.v1.5");
+        return bad("spec is not decision-certificate.v1, decision-certificate.v1.1, decision-certificate.v1.2, decision-certificate.v1.3, decision-certificate.v1.4, decision-certificate.v1.5 or decision-certificate.v1.6");
     }
     fields_for_spec(c)?;
     let mut seen = std::collections::BTreeSet::new();
@@ -733,12 +869,14 @@ fn check(c: &Certificate) -> Result<(), CertError> {
     {
         return bad("domain, decision, calibration_map.kind and issuer must be non-empty");
     }
-    let v15 = c.spec == SPEC_V1_5;
+    let v16 = c.spec == SPEC_V1_6;
+    let v15 = c.spec == SPEC_V1_5 || v16;
     let v14 = c.spec == SPEC_V1_4 || v15;
     match (c.method.as_str(), c.risk.as_str(), c.delta, c.ucb) {
-        ("ltt", "selective_error", Some(d), _) if open(d) => {}
-        ("ltt", "selective_cost", Some(d), _) if v14 && open(d) => {}
-        ("crc", "joint_error", None, None) => {}
+        ("ltt", "selective_error", Some(d), _) if !v16 && open(d) => {}
+        ("ltt", "selective_cost", Some(d), _) if v14 && !v16 && open(d) => {}
+        ("crc", "joint_error", None, None) if !v16 => {}
+        ("confidence_sequence", "automated_error", Some(d), None) if v16 && open(d) => {}
         _ => return bad("method, risk, delta and ucb disagree"),
     }
     if !open(c.alpha) || !threshold(c.abstain_below) || !unit(c.coverage) {
@@ -822,6 +960,9 @@ fn check(c: &Certificate) -> Result<(), CertError> {
             return bad("signer must be {\"mode\": \"operator\"} or {\"mode\": \"hosted\", \"host\": \"ed25519:<16 hex>\"}");
         }
     }
+    if v16 {
+        sequential::check(c)?;
+    }
     Ok(())
 }
 
@@ -830,7 +971,8 @@ fn check(c: &Certificate) -> Result<(), CertError> {
 /// fields belong to another spec is refused as a spec it is not, so a v1.1-shaped certificate naming
 /// v1.2, or a v1.2-shaped one naming v1.3, is still refused as an unknown spec.
 fn fields_for_spec(c: &Certificate) -> Result<(), CertError> {
-    let v15 = c.spec == SPEC_V1_5;
+    let v16 = c.spec == SPEC_V1_6;
+    let v15 = c.spec == SPEC_V1_5 || v16;
     let v14 = c.spec == SPEC_V1_4 || v15;
     let v13 = c.spec == SPEC_V1_3 || v14;
     let v12 = c.spec == SPEC_V1_2 || v13;
@@ -850,6 +992,7 @@ fn fields_for_spec(c: &Certificate) -> Result<(), CertError> {
         ("realized_cost", c.realized_cost.is_some(), v14),
         ("tenant", c.tenant.is_some(), v15),
         ("signer", c.signer.is_some(), v15),
+        ("sequential", c.sequential.is_some(), v16),
     ];
     for s in &c.segments {
         present.push((

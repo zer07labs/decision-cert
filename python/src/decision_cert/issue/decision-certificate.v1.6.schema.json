@@ -1,0 +1,939 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/zer07labs/decision-cert/spec/decision-certificate.v1.6.schema.json",
+  "title": "decision-certificate.v1.6",
+  "description": "See decision-certificate.v1.6.md. Unknown fields are rejected. A v1.6 certificate is a v1.5 certificate with fixed values for the calibration-split fields and the block `sequential`. Verifiers also check what a schema cannot express (v1.6 §2.6): every v1.5 check; results one per pre-registered class, in order, each delta equal to delta / K and every class crossing by the §1.3 recipe; the record range, label and audit sums; the horizon, cycle and expiry dates.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "spec",
+    "domain",
+    "decision",
+    "options",
+    "model_id",
+    "manifest_hash",
+    "data_hash",
+    "n_cal",
+    "n_temperature",
+    "split",
+    "calibration_map",
+    "rule",
+    "alpha",
+    "delta",
+    "method",
+    "risk",
+    "n",
+    "abstain_below",
+    "coverage",
+    "ucb",
+    "realized_band",
+    "segments",
+    "window",
+    "fitted_at",
+    "expires_at",
+    "audit",
+    "issuer",
+    "signer_key_id",
+    "signature",
+    "confidence_bins",
+    "confidence_histogram",
+    "automate_options",
+    "automated",
+    "cost",
+    "pvalue",
+    "loss_sum",
+    "realized_cost",
+    "tenant",
+    "signer",
+    "sequential"
+  ],
+  "properties": {
+    "spec": {
+      "const": "decision-certificate.v1.6"
+    },
+    "domain": {
+      "type": "string",
+      "minLength": 1
+    },
+    "decision": {
+      "type": "string",
+      "minLength": 1
+    },
+    "options": {
+      "type": "array",
+      "minItems": 2,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "model_id": {
+      "type": "string",
+      "pattern": "^[^/]+/.+@.+$",
+      "not": {
+        "pattern": "@\\?$"
+      }
+    },
+    "manifest_hash": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "data_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "n_cal": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "n_temperature": {
+      "const": 0
+    },
+    "split": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "seed"
+      ],
+      "properties": {
+        "method": {
+          "const": "time"
+        },
+        "seed": {
+          "type": "null"
+        }
+      }
+    },
+    "calibration_map": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "params",
+        "label_budget"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "minLength": 1
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "label_budget": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cannot_tell_above",
+        "unscored"
+      ],
+      "properties": {
+        "cannot_tell_above": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unscored": {
+          "const": "abstain"
+        }
+      }
+    },
+    "alpha": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "exclusiveMaximum": 1
+    },
+    "delta": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "exclusiveMaximum": 1
+    },
+    "method": {
+      "const": "confidence_sequence"
+    },
+    "risk": {
+      "const": "automated_error"
+    },
+    "n": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "abstain_below": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "coverage": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "ucb": {
+      "type": "null"
+    },
+    "realized_band": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "low",
+        "high"
+      ],
+      "properties": {
+        "level": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "exclusiveMaximum": 1
+        },
+        "low": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "high": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "segments": {
+      "type": "array",
+      "maxItems": 0
+    },
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "start",
+        "end"
+      ],
+      "properties": {
+        "start": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+        },
+        "end": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+        }
+      }
+    },
+    "fitted_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+    },
+    "expires_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+    },
+    "audit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "rate",
+        "n",
+        "propensity_logged"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "sample",
+            "full-label"
+          ]
+        },
+        "rate": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "propensity_logged": {
+          "type": "boolean"
+        }
+      }
+    },
+    "issuer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tool",
+        "version"
+      ],
+      "properties": {
+        "tool": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "signer_key_id": {
+      "type": "string",
+      "pattern": "^ed25519:[0-9a-f]{16}$"
+    },
+    "signature": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{86}$"
+    },
+    "confidence_bins": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 101,
+      "prefixItems": [
+        {
+          "const": 0
+        }
+      ],
+      "items": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      }
+    },
+    "confidence_histogram": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "counts",
+            "unscored"
+          ],
+          "properties": {
+            "counts": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 100,
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "unscored": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "automate_options": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "automated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coverage",
+        "ucb",
+        "realized_band",
+        "loss_sum",
+        "realized_cost"
+      ],
+      "properties": {
+        "coverage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "ucb": {
+          "type": "null"
+        },
+        "realized_band": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "level",
+                "low",
+                "high"
+              ],
+              "properties": {
+                "level": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "exclusiveMaximum": 1
+                },
+                "low": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "high": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "loss_sum": {
+          "type": "null"
+        },
+        "realized_cost": {
+          "type": "null"
+        }
+      }
+    },
+    "cost": {
+      "type": "null"
+    },
+    "pvalue": {
+      "type": "null"
+    },
+    "loss_sum": {
+      "type": "null"
+    },
+    "realized_cost": {
+      "type": "null"
+    },
+    "tenant": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "signer": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode"
+          ],
+          "properties": {
+            "mode": {
+              "const": "operator"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "host"
+          ],
+          "properties": {
+            "mode": {
+              "const": "hosted"
+            },
+            "host": {
+              "type": "string",
+              "pattern": "^ed25519:[0-9a-f]{16}$"
+            }
+          }
+        }
+      ]
+    },
+    "sequential": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "flow",
+        "env",
+        "attempt",
+        "preregistration",
+        "record_range",
+        "labels",
+        "results"
+      ],
+      "properties": {
+        "flow": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        },
+        "env": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        },
+        "attempt": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        },
+        "preregistration": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "digest",
+            "config_digest",
+            "sealed_at",
+            "classes",
+            "basis",
+            "exploration_rate",
+            "interim_rule",
+            "label_horizon_days",
+            "no_news_rule",
+            "min_weekly_cycles",
+            "ttl_days",
+            "stopping_rule"
+          ],
+          "properties": {
+            "digest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "config_digest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "sealed_at": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+            },
+            "classes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "by",
+                "field",
+                "values"
+              ],
+              "properties": {
+                "by": {
+                  "enum": [
+                    "none",
+                    "option",
+                    "segment"
+                  ]
+                },
+                "field": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "values": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "basis": {
+              "enum": [
+                "exploration",
+                "ground_truth"
+              ]
+            },
+            "exploration_rate": {
+              "type": "number",
+              "minimum": 0,
+              "exclusiveMaximum": 1
+            },
+            "interim_rule": {
+              "enum": [
+                "own_rule",
+                "follow_model",
+                "escalate",
+                "refuse"
+              ]
+            },
+            "label_horizon_days": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3650
+            },
+            "no_news_rule": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "label"
+                  ],
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "min_weekly_cycles": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 520
+            },
+            "ttl_days": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3650
+            },
+            "stopping_rule": {
+              "const": "every_class_crosses"
+            }
+          }
+        },
+        "record_range": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cutoff",
+            "revision_from",
+            "revision_to",
+            "first",
+            "last",
+            "decided",
+            "tested"
+          ],
+          "properties": {
+            "cutoff": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+            },
+            "revision_from": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "revision_to": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "first": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}:sha256:[0-9a-f]{64}$"
+            },
+            "last": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}:sha256:[0-9a-f]{64}$"
+            },
+            "decided": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "tested": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          }
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "basis",
+            "resolution"
+          ],
+          "properties": {
+            "basis": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "ground_truth",
+                "action_conditional",
+                "decider_choice"
+              ],
+              "properties": {
+                "ground_truth": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "action_conditional": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "decider_choice": {
+                  "const": 0
+                }
+              }
+            },
+            "resolution": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "observed",
+                "no_news",
+                "missing_as_error"
+              ],
+              "properties": {
+                "observed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "no_news": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "missing_as_error": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            }
+          }
+        },
+        "results": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "n",
+              "errors",
+              "delta"
+            ],
+            "properties": {
+              "value": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "n": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000
+              },
+              "errors": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000
+              },
+              "delta": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "exclusiveMaximum": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "method": {
+            "const": "ltt"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "risk": {
+            "enum": [
+              "selective_error",
+              "selective_cost"
+            ]
+          },
+          "delta": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "exclusiveMaximum": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "method": {
+            "const": "crc"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "risk": {
+            "const": "joint_error"
+          },
+          "delta": {
+            "type": "null"
+          },
+          "ucb": {
+            "type": "null"
+          },
+          "pvalue": {
+            "type": "null"
+          },
+          "cost": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "split": {
+            "properties": {
+              "method": {
+                "const": "seeded"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "split": {
+            "properties": {
+              "seed": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "split": {
+            "properties": {
+              "method": {
+                "const": "time"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "split": {
+            "properties": {
+              "seed": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "risk": {
+            "const": "selective_error"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "pvalue": {
+            "const": "binomial"
+          },
+          "cost": {
+            "type": "null"
+          },
+          "realized_cost": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "risk": {
+            "const": "joint_error"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "realized_cost": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "risk": {
+            "const": "selective_cost"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "pvalue": {
+            "const": "hoeffding_bentkus"
+          },
+          "cost": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  ]
+}

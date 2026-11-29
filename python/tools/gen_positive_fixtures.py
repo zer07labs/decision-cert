@@ -47,6 +47,7 @@ from typing import Any
 import jsonschema
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from decision_cert._sequential import crossed
 from decision_cert.issue import certify as ct
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -56,6 +57,7 @@ V12 = FIXTURES / "v1.2"
 V13 = FIXTURES / "v1.3"
 V14 = FIXTURES / "v1.4"
 V15 = FIXTURES / "v1.5"
+V16 = FIXTURES / "v1.6"
 FROM_V1_4 = (ct.SPEC_V1_4, ct.SPEC_V1_5)  # the specs with the v1.4 fields
 FROM_V1_3 = (ct.SPEC_V1_3, *FROM_V1_4)  # the specs with the v1.3 fields
 FROM_V1_2 = (ct.SPEC_V1_2, *FROM_V1_3)  # the specs with the v1.2 fields
@@ -722,7 +724,7 @@ def mutations(spec: str = ct.SPEC_V1) -> list[dict[str, Any]]:
 def _mutated(
     body0: dict[str, Any], key: Ed25519PrivateKey, only: str | None, schema: dict[str, Any], spec: str
 ) -> list[dict[str, Any]]:
-    tenant = TENANT if spec == ct.SPEC_V1_5 else None
+    tenant = TENANT if spec in (ct.SPEC_V1_5, ct.SPEC_V1_6) else None
     out = []
     for path in _paths(body0):
         if only is not None and path[0] != only:
@@ -742,6 +744,411 @@ def _mutated(
             except jsonschema.ValidationError:
                 out.append({"path": ".".join(map(str, path)), "edit": edit, "certificate": cert})
     return out
+
+
+# ---------- v1.6: the sequential certificate (spec v1.6) ----------
+
+FLOW = "loan-intake"  # the flow and environment every v1.6 fixture is issued for and verified with
+ENV = "live"
+V16_ALPHA, V16_DELTA, V16_N = 0.05, 0.05, 2500
+V16_SEALED, V16_START, V16_END = "2026-08-01T00:00:00Z", "2026-08-03T00:00:00Z", "2026-10-12T00:00:00Z"
+V16_CUTOFF, V16_FITTED, V16_EXPIRES = "2026-11-12T00:00:00Z", "2026-11-12T06:00:00Z", "2027-02-10T00:00:00Z"
+V16_HORIZON, V16_CYCLES, V16_TTL = 30, 4, 90
+
+
+def _rec(tag: str) -> str:
+    return "decision-api:sha256:" + hashlib.sha256(tag.encode()).hexdigest()
+
+
+def _cp_band(n: int, e: int) -> dict[str, float]:
+    from decision_cert.issue import stats
+
+    low, high = stats.band(n, e, 0.95)
+    return {"level": 0.95, "low": low, "high": high}
+
+
+def first_crossing(errors: int, alpha: float, delta_c: float) -> int:
+    """The least n at which a class with `errors` errors crosses (spec v1.6 §1.3)."""
+    n = errors
+    while not crossed(n, errors, alpha, delta_c):
+        n += 1
+    return n
+
+
+def v16_base(
+    results: list[tuple[str | None, int, int]] | None = None,
+    *,
+    by: str = "none",
+    field: str | None = None,
+    basis: str = "exploration",
+    rule: str | None = None,
+    options: list[str] | None = None,
+    automate: list[str] | None = None,
+) -> dict[str, Any]:
+    """A v1.6 certificate whose counts agree with `results` [(class, n, errors)] and the pre-registration;
+    `rule` the no-news label (None: missing outcomes count as errors), `basis` the counting basis."""
+    out = make_base(ct.SPEC_V1_5)
+    results = results if results is not None else [(None, 300, 5)]
+    options = options or ["yes", "no"]
+    automate = automate or list(options)
+    k = len(results)
+    delta_c = V16_DELTA / float(k)
+    tested = sum(n for _, n, _ in results)
+    errors = sum(e for _, _, e in results)
+    band = _cp_band(tested, errors)
+    coverage, automated = 0.4116, 0.4116 if automate == options else 0.3
+    exploration = basis == "exploration"
+    rate = 0.2 if exploration else 0.0
+    out.update(
+        spec=ct.SPEC_V1_6,
+        issuer={"tool": "decision-cert", "version": "0.10.0"},
+        options=options,
+        automate_options=automate,
+        method="confidence_sequence",
+        risk="automated_error",
+        alpha=V16_ALPHA,
+        delta=V16_DELTA,
+        n=V16_N,
+        n_cal=V16_N,
+        n_temperature=0,
+        split={"method": "time", "seed": None},
+        ucb=None,
+        coverage=coverage,
+        realized_band=band,
+        segments=[],
+        cost=None,
+        pvalue=None,
+        loss_sum=None,
+        realized_cost=None,
+        window={"start": V16_START, "end": V16_END},
+        fitted_at=V16_FITTED,
+        expires_at=V16_EXPIRES,
+        audit={
+            "mode": "sample" if exploration else "full-label",
+            "rate": rate if exploration else 1,
+            "n": tested,
+            "propensity_logged": exploration,
+        },
+    )
+    out["automated"] = {
+        "coverage": automated,
+        "ucb": None,
+        "realized_band": copy.deepcopy(band),
+        "loss_sum": None,
+        "realized_cost": None,
+    }
+    no_news = tested // 10 if rule is not None else 0
+    missing = 0 if rule is not None else errors // 2
+    kind = "action_conditional" if exploration else "ground_truth"
+    lb = {"ground_truth": 0, "action_conditional": 0, "decider_choice": 0}
+    lb[kind] = tested
+    out["sequential"] = {
+        "flow": FLOW,
+        "env": ENV,
+        "attempt": "att-2026-08-01-1",
+        "preregistration": {
+            "digest": "sha256:" + hashlib.sha256(b"sealed pre-registration").hexdigest(),
+            "config_digest": "sha256:" + hashlib.sha256(b"frozen configuration").hexdigest(),
+            "sealed_at": V16_SEALED,
+            "classes": {"by": by, "field": field, "values": [v for v, _, _ in results if v is not None]},
+            "basis": basis,
+            "exploration_rate": rate,
+            "interim_rule": "escalate",
+            "label_horizon_days": V16_HORIZON,
+            "no_news_rule": None if rule is None else {"label": rule},
+            "min_weekly_cycles": V16_CYCLES,
+            "ttl_days": V16_TTL,
+            "stopping_rule": "every_class_crosses",
+        },
+        "record_range": {
+            "cutoff": V16_CUTOFF,
+            "revision_from": 3,
+            "revision_to": 4,
+            "first": _rec("first"),
+            "last": _rec("last"),
+            "decided": V16_N,
+            "tested": tested,
+        },
+        "labels": {
+            "basis": lb,
+            "resolution": {"observed": tested - no_news - missing, "no_news": no_news, "missing_as_error": missing},
+        },
+        "results": [{"value": v, "n": n, "errors": e, "delta": delta_c} for v, n, e in results],
+    }
+    return out
+
+
+V16Out = dict[str, tuple[dict[str, Any], dict[str, Any], bool, str | None]]
+
+
+def v16_fixtures() -> dict[str, dict[str, Any]]:
+    """The v1.6 set: valid certificates for each class dimension, basis, label rule and signer, the crossing at
+    its boundary, and a certificate a verifier must refuse for each check of spec v1.6 §2.6 and §4."""
+    op = moded(keys(KEY))
+    hosted_keys = {**op, **moded(keys(HOSTED), HOST)}
+    out: V16Out = {}
+    expect: dict[str, tuple[str, str, str]] = {}  # a case's expected (tenant, flow, env), when not the defaults
+
+    def ok(name: str, cert: dict[str, Any], key: Ed25519PrivateKey = KEY, trusted: dict[str, Any] = op) -> None:
+        out[name] = (ct.sign(cert, key), trusted, True, None)
+
+    def bad(name: str, cert: dict[str, Any], error: str, **kw: Any) -> None:
+        signed = kw.get("signed") or ct.sign(cert, kw.get("key", KEY), tenant=kw.get("tenant"))
+        out[name] = (signed, kw.get("trusted", op), False, error)
+
+    ok("valid_basic", v16_base())
+    segment = [("east", 200, 1), ("north", 150, 0), ("west", 400, 6)]
+    ok("valid_segment_classes", v16_base(segment, by="segment", field="region"))
+    three = ["approve", "refer", "decline"]
+    option = [("approve", 250, 2), ("decline", 180, 0)]
+    ok(
+        "valid_option_classes",
+        v16_base(option, by="option", options=three, automate=["approve", "decline"]),
+    )
+    ok("valid_ground_truth_no_news", v16_base(basis="ground_truth", rule="no"))
+    ok("valid_exploration_no_news", v16_base(rule="yes"))
+    ok("valid_zero_errors", v16_base([(None, first_crossing(0, V16_ALPHA, V16_DELTA), 0)]))
+    hosted = v16_base()
+    hosted["signer"] = {"mode": "hosted", "host": ct.key_id(HOST.public_key())}
+    ok("valid_hosted", hosted, HOSTED, hosted_keys)
+
+    # the crossing at its boundary: the least n crosses, one record fewer does not
+    edge = first_crossing(5, V16_ALPHA, V16_DELTA)
+    ok("valid_crossing_at_boundary", v16_base([(None, edge, 5)]))
+    bad("invalid_not_crossed_one_record_short", v16_base([(None, edge - 1, 5)]), "class (all) did not cross")
+    k3 = V16_DELTA / 3.0
+    short = [("east", first_crossing(1, V16_ALPHA, k3) - 1, 1), ("north", 150, 0), ("west", 400, 6)]
+    bad("invalid_one_class_not_crossed", v16_base(short, by="segment", field="region"), "class east did not cross")
+    # crosses at delta (one class's level) but not at delta / 3: the split is applied
+    at_delta = first_crossing(1, V16_ALPHA, V16_DELTA)
+    assert at_delta < first_crossing(1, V16_ALPHA, k3)
+    split = [("east", at_delta, 1), ("north", 150, 0), ("west", 400, 6)]
+    bad("invalid_class_crosses_only_at_whole_delta", v16_base(split, by="segment", field="region"), "did not cross")
+
+    def edit(name: str, error: str, change: Any, base: dict[str, Any] | None = None, **kw: Any) -> None:
+        cert = copy.deepcopy(base) if base is not None else v16_base()
+        change(cert)
+        bad(name, cert, error, **kw)
+
+    seq = lambda c: c["sequential"]  # noqa: E731
+    pre = lambda c: c["sequential"]["preregistration"]  # noqa: E731
+    rr = lambda c: c["sequential"]["record_range"]  # noqa: E731
+    seg = v16_base(segment, by="segment", field="region")
+    fixed = "a v1.6 certificate has n_cal = n"
+
+    # §2.6: the v1.5 fields' fixed values
+    edit("invalid_method_ltt", "method, risk, delta and ucb disagree", lambda c: c.update(method="ltt"))
+    edit(
+        "invalid_risk_selective_error",
+        "method, risk, delta and ucb disagree",
+        lambda c: c.update(risk="selective_error"),
+    )
+    edit("invalid_delta_null", "method, risk, delta and ucb disagree", lambda c: c.update(delta=None))
+    edit("invalid_ucb_not_null", "method, risk, delta and ucb disagree", lambda c: c.update(ucb=0.04))
+    edit("invalid_n_temperature", fixed, lambda c: c.update(n_temperature=2500))
+    edit("invalid_n_cal_differs", fixed, lambda c: c.update(n_cal=2400))
+    edit("invalid_split_seeded", fixed, lambda c: c.update(split={"method": "seeded", "seed": 7}))
+    edit("invalid_pvalue_binomial", "cost, pvalue and risk disagree", lambda c: c.update(pvalue="binomial"))
+    edit("invalid_automated_ucb", "automated must agree with its test", lambda c: c["automated"].update(ucb=0.04))
+    edit(
+        "invalid_automated_band_differs",
+        fixed,
+        lambda c: c["automated"].update(realized_band={"level": 0.95, "low": 0.0, "high": 0.5}),
+        base=v16_base(option, by="option", options=three, automate=["approve", "decline"]),
+    )
+    edit("invalid_abstain_below_above_1", fixed, lambda c: c.update(abstain_below=1.01))
+    edit("invalid_window_null", "has a window", lambda c: c.update(window=None))
+
+    # §2.6: the sequential block
+    edit("invalid_flow_bad_charset", "flow, env and attempt", lambda c: seq(c).update(flow="loan intake"))
+    edit("invalid_attempt_empty", "flow, env and attempt", lambda c: seq(c).update(attempt=""))
+    edit("invalid_preregistration_digest", "preregistration digest", lambda c: pre(c).update(digest="sha256:00"))
+    edit(
+        "invalid_classes_none_with_values",
+        "classes must be",
+        lambda c: pre(c)["classes"].update(values=["east"]),
+    )
+    edit(
+        "invalid_option_classes_differ_from_automate_options",
+        "classes must be",
+        lambda c: c.update(automate_options=["approve", "refer"]),
+        base=v16_base(option, by="option", options=three, automate=["approve", "decline"]),
+    )
+    edit(
+        "invalid_segment_values_unsorted",
+        "classes must be",
+        lambda c: pre(c)["classes"].update(values=["north", "east", "west"]),
+        base=seg,
+    )
+    edit(
+        "invalid_segment_without_field",
+        "classes must be",
+        lambda c: pre(c)["classes"].update(field=None),
+        base=seg,
+    )
+    prereg_msg = "preregistration out of range"
+    edit("invalid_exploration_rate_zero", prereg_msg, lambda c: pre(c).update(exploration_rate=0.0))
+    edit("invalid_interim_rule", prereg_msg, lambda c: pre(c).update(interim_rule="follow_agent"))
+    edit("invalid_stopping_rule", prereg_msg, lambda c: pre(c).update(stopping_rule="fixed_n"))
+    edit("invalid_horizon_zero", prereg_msg, lambda c: pre(c).update(label_horizon_days=0))
+    edit("invalid_ttl_above_limit", prereg_msg, lambda c: pre(c).update(ttl_days=3651))
+    edit("invalid_cycles_zero", prereg_msg, lambda c: pre(c).update(min_weekly_cycles=0))
+    edit("invalid_no_news_label_not_an_option", prereg_msg, lambda c: pre(c).update(no_news_rule={"label": "maybe"}))
+    results_msg = "results must have one entry per pre-registered class, in order"
+    edit("invalid_results_order", results_msg, lambda c: seq(c)["results"].reverse(), base=seg)
+    edit("invalid_results_missing_class", results_msg, lambda c: seq(c)["results"].pop(), base=seg)
+    each_msg = "each result has errors at most n"
+    edit(
+        "invalid_delta_not_split", each_msg, lambda c: [r.update(delta=V16_DELTA) for r in seq(c)["results"]], base=seg
+    )
+    edit("invalid_errors_above_n", each_msg, lambda c: seq(c)["results"][0].update(errors=301))
+    huge = v16_base([(None, 1_000_000_001, 0)])
+    bad("invalid_n_above_cap", huge, each_msg)
+    edit(
+        "invalid_record_ref_untyped", "record_range first and last", lambda c: rr(c).update(first="sha256:" + "0" * 64)
+    )
+    edit(
+        "invalid_record_ref_uppercase_hex",
+        "record_range first and last",
+        lambda c: rr(c).update(last=_rec("x").upper()),
+    )
+    range_msg = "record_range: decided equals n"
+    edit("invalid_decided_differs_from_n", range_msg, lambda c: rr(c).update(decided=2499))
+    edit("invalid_tested_differs_from_results", range_msg, lambda c: rr(c).update(tested=301))
+    edit("invalid_audit_n_differs", range_msg, lambda c: c["audit"].update(n=299))
+    edit("invalid_revision_order", range_msg, lambda c: rr(c).update(revision_from=5))
+    labels_msg = "labels: each group sums to tested"
+    edit(
+        "invalid_decider_choice_counted",
+        labels_msg,
+        lambda c: seq(c)["labels"]["basis"].update(action_conditional=299, decider_choice=1),
+    )
+    edit("invalid_basis_sum", labels_msg, lambda c: seq(c)["labels"]["basis"].update(action_conditional=299))
+    edit(
+        "invalid_resolution_sum",
+        labels_msg,
+        lambda c: seq(c)["labels"]["resolution"].update(observed=1),
+    )
+    edit(
+        "invalid_action_conditional_under_ground_truth",
+        labels_msg,
+        lambda c: seq(c)["labels"]["basis"].update(ground_truth=290, action_conditional=10),
+        base=v16_base(basis="ground_truth", rule="no"),
+    )
+    edit(
+        "invalid_no_news_without_rule",
+        labels_msg,
+        lambda c: seq(c)["labels"]["resolution"].update(observed=297, no_news=1, missing_as_error=2),
+    )
+    edit(
+        "invalid_missing_as_error_with_rule",
+        labels_msg,
+        lambda c: seq(c)["labels"]["resolution"].update(observed=269, missing_as_error=1),
+        base=v16_base(rule="yes"),
+    )
+    audit_msg = "audit must be sample at the exploration rate"
+    edit("invalid_audit_rate_differs", audit_msg, lambda c: c["audit"].update(rate=0.5))
+    edit(
+        "invalid_audit_full_label_under_exploration",
+        audit_msg,
+        lambda c: c["audit"].update(mode="full-label", rate=1, propensity_logged=False),
+    )
+    edit(
+        "invalid_audit_sample_under_ground_truth",
+        audit_msg,
+        lambda c: c["audit"].update(mode="sample", rate=0.2, propensity_logged=True),
+        base=v16_base(basis="ground_truth", rule="no"),
+    )
+    dates_msg = "dates: sealed_at <= window.start"
+    edit("invalid_sealed_after_window_start", dates_msg, lambda c: pre(c).update(sealed_at="2026-08-04T00:00:00Z"))
+    edit("invalid_horizon_not_passed", dates_msg, lambda c: rr(c).update(cutoff="2026-11-10T00:00:00Z"))
+    edit("invalid_cutoff_after_fitted_at", dates_msg, lambda c: c.update(fitted_at="2026-11-11T00:00:00Z"))
+    edit("invalid_window_shorter_than_cycles", dates_msg, lambda c: pre(c).update(min_weekly_cycles=11))
+    edit(
+        "invalid_expires_from_window_end",
+        "expires_at must be record_range.cutoff + ttl_days",
+        lambda c: c.update(expires_at="2027-01-10T00:00:00Z"),
+    )
+
+    # the fields of another spec
+    missing = v16_base()
+    del missing["sequential"]
+    bad("invalid_missing_sequential", missing, "requires `sequential`")
+    in_v15 = make_base(ct.SPEC_V1_5)
+    in_v15["sequential"] = copy.deepcopy(v16_base()["sequential"])
+    bad("invalid_sequential_in_v1_5", in_v15, "unknown field `sequential`")
+    edit("invalid_unknown_sequential_field", "unknown field", lambda c: seq(c).update(ucb=0.04))
+    edit("invalid_unknown_result_field", "unknown field", lambda c: seq(c)["results"][0].update(ucb=0.04))
+
+    # the tenant, key, signed bytes and the expected flow and environment (spec v1.6 §3, §4)
+    v15_ok = ct.sign(make_base(ct.SPEC_V1_5), KEY)
+    out["invalid_v1_5_certificate"] = (v15_ok, op, False, "verify_sequential verifies a decision-certificate.v1.6")
+    body = {k: v for k, v in v16_base().items() if k != "signature"}
+    body["signer_key_id"] = ct.key_id(KEY.public_key())
+    v15_framed = {
+        **body,
+        "signature": ct.b64url(KEY.sign(f"{ct.CONTEXTS[ct.SPEC_V1_5]}\n{TENANT}\n".encode() + ct.canonical(body))),
+    }
+    bad("invalid_signed_with_v1_5_context", {}, "signature", signed=v15_framed)
+    bad("invalid_signature_over_bare_jcs", {}, "signature", signed=sign_bare(v16_base(), KEY))
+    bad("invalid_prefix_for_another_tenant", v16_base(), "signature", tenant="other-bank")
+    other = v16_base()
+    other["tenant"] = "other-bank"
+    bad("invalid_wrong_tenant", other, "is for tenant other-bank")
+    bad("invalid_key_not_in_tenant_set", v16_base(), "not a trusted key", key=OTHER)
+    bad("invalid_operator_key_on_hosted_cert", hosted, "may not sign in this mode")
+    bad("invalid_wrong_flow", v16_base(), "is for flow loan-intake")
+    expect["invalid_wrong_flow"] = (TENANT, "card-disputes", ENV)
+    bad("invalid_wrong_env", v16_base(), "is for environment live")
+    expect["invalid_wrong_env"] = (TENANT, FLOW, "sandbox")
+    tampered = ct.sign(v16_base(), KEY)
+    tampered["sequential"]["results"][0]["errors"] = 4  # fewer errors after signing: still crosses, never verifies
+    out["invalid_tampered_errors"] = (tampered, op, False, "signature")
+
+    result = {}
+    for name, (cert, trusted, valid, error) in out.items():
+        t, flow, env = expect.get(name, (TENANT, FLOW, ENV))
+        body = {k: v for k, v in cert.items() if k != "signature"}
+        result[name] = {
+            "name": name,
+            "certificate": cert,
+            "tenant": t,
+            "flow": flow,
+            "env": env,
+            "keys": trusted,
+            "body_jcs_b64": base64.b64encode(ct.canonical(body)).decode(),
+            "certificate_id": ct.certificate_id(cert),
+            "valid": valid,
+            "error": error,
+        }
+    return result
+
+
+def v16_mutations() -> list[dict[str, Any]]:
+    """Signed v1.6 certificates the schema rejects, one per field and edit, from a segment-class certificate and,
+    for `signer`, a hosted one."""
+    fx = v16_fixtures()
+    schema = ct.schema(ct.SPEC_V1_6)
+    out = []
+    for start, key, only in [("valid_segment_classes", KEY, None), ("valid_hosted", HOSTED, "signer")]:
+        cert0 = fx[start]["certificate"]
+        body0 = {k: v for k, v in cert0.items() if k not in ("signature", "signer_key_id")}
+        out += _mutated(body0, key, only, schema, ct.SPEC_V1_6)
+    return out
+
+
+def _v16_set(root: Path) -> dict[Path, str]:
+    files = {root / f"{n}.json": json.dumps(f, indent=2, ensure_ascii=False) + "\n" for n, f in v16_fixtures().items()}
+    m = {
+        "tenant": TENANT,
+        "flow": FLOW,
+        "env": ENV,
+        "keys": {**moded(keys(KEY)), **moded(keys(HOSTED), HOST)},
+        "cases": v16_mutations(),
+    }
+    assert len(m["cases"]) > 150
+    files[root / "mutations" / "schema_invalid.json"] = json.dumps(m, indent=1, ensure_ascii=False) + "\n"
+    return files
 
 
 def _set(spec: str, root: Path) -> dict[Path, str]:
@@ -766,7 +1173,8 @@ def rendered() -> dict[Path, str]:
     v13 = _with_manifest(_set(ct.SPEC_V1_3, V13), V13)
     v14 = _with_manifest(_set(ct.SPEC_V1_4, V14), V14)
     v15 = _with_manifest(_set(ct.SPEC_V1_5, V15), V15)
-    return {**files, **v11, **v12, **v13, **v14, **v15}
+    v16 = _with_manifest(_v16_set(V16), V16)
+    return {**files, **v11, **v12, **v13, **v14, **v15, **v16}
 
 
 def main() -> int:

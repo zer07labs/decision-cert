@@ -24,7 +24,7 @@ import rfc8785
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from . import _ed25519, _map
+from . import _ed25519, _map, _sequential
 from ._monitor import Histogram
 
 #: The `spec` of a certificate produced by the v1 procedure.
@@ -41,12 +41,17 @@ SPEC_V1_4 = "decision-certificate.v1.4"
 #: The `spec` of a v1.5 certificate: v1.4, plus `tenant` and `signer`, signed over bytes that bind
 #: the tenant.
 SPEC_V1_5 = "decision-certificate.v1.5"
+#: The `spec` of a v1.6 certificate: v1.5's fields, with fixed values for the calibration split, and the
+#: `sequential` block; method `confidence_sequence`, risk `automated_error`.
+SPEC_V1_6 = "decision-certificate.v1.6"
 #: Every `spec` this verifier accepts. v1 and v1.1 have the same fields; v1.2 adds some
 #: (`V1_2_FIELDS`), v1.3 more (`V1_3_FIELDS`), v1.4 more again (`V1_4_FIELDS`), v1.5 more again
-#: (`V1_5_FIELDS`).
-SPECS = (SPEC, SPEC_V1_1, SPEC_V1_2, SPEC_V1_3, SPEC_V1_4, SPEC_V1_5)
+#: (`V1_5_FIELDS`), v1.6 one more (`sequential`).
+SPECS = (SPEC, SPEC_V1_1, SPEC_V1_2, SPEC_V1_3, SPEC_V1_4, SPEC_V1_5, SPEC_V1_6)
 #: The context string a v1.5 signature's bytes start with (spec v1.5 §3).
 CONTEXT_V1_5 = "decision-cert/certificate.v1.5"
+#: The context string a v1.6 signature's bytes start with (spec v1.6 §3).
+CONTEXT_V1_6 = "decision-cert/certificate.v1.6"
 #: The longest `tenant` (spec v1.5 §2).
 MAX_TENANT = 128
 #: The fields a v1.2 or v1.3 certificate has and a v1 or v1.1 certificate must not: top level, and
@@ -63,6 +68,8 @@ V1_4_FIELDS = (
 )
 #: The fields a v1.5 certificate has and an earlier one must not (top level only).
 V1_5_FIELDS = ("tenant", "signer")
+#: The field a v1.6 certificate has and an earlier one must not (top level only).
+V1_6_FIELDS = ("sequential",)
 MAX_C = 10**6  # v1.4: the largest c_max
 #: Most bins a `confidence_bins` may define.
 MAX_BINS = 100
@@ -111,6 +118,20 @@ class KeyMode(CertError):
 
     def __init__(self, key_id: str) -> None:
         super().__init__(f"trusted key {key_id} may not sign in this mode")
+
+
+class WrongFlow(CertError):
+    """v1.6 check 5: the certificate's `sequential.flow` is not the flow the verifier expects."""
+
+    def __init__(self, flow: str) -> None:
+        super().__init__(f"certificate is for flow {flow}, not the expected flow")
+
+
+class WrongEnv(CertError):
+    """v1.6 check 6: the certificate's `sequential.env` is not the environment the verifier expects."""
+
+    def __init__(self, env: str) -> None:
+        super().__init__(f"certificate is for environment {env}, not the expected environment")
 
 
 class _TypeError(Exception):
@@ -181,6 +202,7 @@ def _integer(lo: int, hi: int, name: str) -> Reader:
 
 
 _u64 = _integer(0, _U64_MAX, "u64")
+_u32 = _integer(0, 2**32 - 1, "u32")
 _i64 = _integer(*_I64, "i64")
 
 
@@ -262,6 +284,55 @@ _segment = _struct(
     },
     optional=V1_2_FIELDS[1] + V1_3_FIELDS[1] + V1_4_FIELDS[1],
 )
+_sequential_block = _struct(
+    "Sequential",
+    {
+        "flow": _string,
+        "env": _string,
+        "attempt": _string,
+        "preregistration": _struct(
+            "Preregistration",
+            {
+                "digest": _string,
+                "config_digest": _string,
+                "sealed_at": _string,
+                "classes": _struct("Classes", {"by": _string, "field": _nullable(_string), "values": _seq(_string)}),
+                "basis": _string,
+                "exploration_rate": _f64,
+                "interim_rule": _string,
+                "label_horizon_days": _u32,
+                "no_news_rule": _nullable(_struct("NoNewsRule", {"label": _string})),
+                "min_weekly_cycles": _u32,
+                "ttl_days": _u32,
+                "stopping_rule": _string,
+            },
+        ),
+        "record_range": _struct(
+            "RecordRange",
+            {
+                "cutoff": _string,
+                "revision_from": _u64,
+                "revision_to": _u64,
+                "first": _string,
+                "last": _string,
+                "decided": _u64,
+                "tested": _u64,
+            },
+        ),
+        "labels": _struct(
+            "Labels",
+            {
+                "basis": _struct(
+                    "LabelBasis", {"ground_truth": _u64, "action_conditional": _u64, "decider_choice": _u64}
+                ),
+                "resolution": _struct("LabelResolution", {"observed": _u64, "no_news": _u64, "missing_as_error": _u64}),
+            },
+        ),
+        "results": _seq(
+            _struct("ClassResult", {"value": _nullable(_string), "n": _u64, "errors": _u64, "delta": _f64})
+        ),
+    },
+)
 _certificate = _struct(
     "Certificate",
     {
@@ -306,8 +377,9 @@ _certificate = _struct(
         "realized_cost": _nullable(_f64),
         "tenant": _string,
         "signer": _struct("Signer", {"mode": _string, "host": _string}, optional=("host",)),
+        "sequential": _sequential_block,
     },
-    optional=V1_2_FIELDS[0] + V1_3_FIELDS[0] + V1_4_FIELDS[0] + V1_5_FIELDS,
+    optional=V1_2_FIELDS[0] + V1_3_FIELDS[0] + V1_4_FIELDS[0] + V1_5_FIELDS + V1_6_FIELDS,
 )
 
 
@@ -359,7 +431,8 @@ def _check(c: Mapping[str, Any]) -> None:
     if c["spec"] not in SPECS:
         raise bad(
             "spec is not decision-certificate.v1, decision-certificate.v1.1, decision-certificate.v1.2, "
-            "decision-certificate.v1.3, decision-certificate.v1.4 or decision-certificate.v1.5"
+            "decision-certificate.v1.3, decision-certificate.v1.4, decision-certificate.v1.5 or "
+            "decision-certificate.v1.6"
         )
     _check_fields_for_spec(c)
     opts = c["options"]
@@ -368,12 +441,21 @@ def _check(c: Mapping[str, Any]) -> None:
     if not all((c["domain"], c["decision"], c["calibration_map"]["kind"], c["issuer"]["tool"], c["issuer"]["version"])):
         raise bad("domain, decision, calibration_map.kind and issuer must be non-empty")
     method, risk, delta, ucb = c["method"], c["risk"], c["delta"], c["ucb"]
-    v15 = c["spec"] == SPEC_V1_5
+    v16 = c["spec"] == SPEC_V1_6
+    v15 = c["spec"] == SPEC_V1_5 or v16
     v14 = c["spec"] == SPEC_V1_4 or v15
     ltt_risks = ("selective_error", "selective_cost") if v14 else ("selective_error",)
     if not (
-        (method == "ltt" and risk in ltt_risks and delta is not None and _open(delta))
-        or (method == "crc" and risk == "joint_error" and delta is None and ucb is None)
+        (not v16 and method == "ltt" and risk in ltt_risks and delta is not None and _open(delta))
+        or (not v16 and method == "crc" and risk == "joint_error" and delta is None and ucb is None)
+        or (
+            v16
+            and method == "confidence_sequence"
+            and risk == "automated_error"
+            and delta is not None
+            and _open(delta)
+            and ucb is None
+        )
     ):
         raise bad("method, risk, delta and ucb disagree")
     if not _open(c["alpha"]) or not _threshold(c["abstain_below"]) or not _unit(c["coverage"]):
@@ -417,11 +499,11 @@ def _check(c: Mapping[str, Any]) -> None:
     if c["window"] is not None:
         timestamp(c["window"]["start"])
         timestamp(c["window"]["end"])
-    if c["spec"] in (SPEC_V1_2, SPEC_V1_3, SPEC_V1_4, SPEC_V1_5):
+    if c["spec"] in (SPEC_V1_2, SPEC_V1_3, SPEC_V1_4, SPEC_V1_5, SPEC_V1_6):
         _check_histograms(c)
         if (msg := _map.check(c["calibration_map"], len(opts))) is not None:
             raise Invalid(msg)
-    if c["spec"] in (SPEC_V1_3, SPEC_V1_4, SPEC_V1_5):
+    if c["spec"] in (SPEC_V1_3, SPEC_V1_4, SPEC_V1_5, SPEC_V1_6):
         _check_automated(c)
     if v14:
         _check_cost(c)
@@ -434,6 +516,8 @@ def _check(c: Mapping[str, Any]) -> None:
             (mode == "operator" and host is None) or (mode == "hosted" and host is not None and _key_id_form(host))
         ):
             raise bad('signer must be {"mode": "operator"} or {"mode": "hosted", "host": "ed25519:<16 hex>"}')
+    if v16 and (msg := _sequential.check(c)) is not None:
+        raise Invalid(msg)
 
 
 _TENANT_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._:-")
@@ -454,12 +538,13 @@ def _check_fields_for_spec(c: Mapping[str, Any]) -> None:
     earlier certificate none of them, at the top level and in every segment. A certificate whose
     fields belong to another spec is refused as a spec it is not, so a v1.1-shaped certificate naming
     v1.2, or a v1.2-shaped one naming v1.3, is still refused as an unknown spec."""
-    v15 = c["spec"] == SPEC_V1_5
+    v16 = c["spec"] == SPEC_V1_6
+    v15 = c["spec"] == SPEC_V1_5 or v16
     v14 = c["spec"] == SPEC_V1_4 or v15
     v13 = c["spec"] == SPEC_V1_3 or v14
     v12 = c["spec"] == SPEC_V1_2 or v13
     top = [(f, v12) for f in V1_2_FIELDS[0]] + [(f, v13) for f in V1_3_FIELDS[0]] + [(f, v14) for f in V1_4_FIELDS[0]]
-    top += [(f, v15) for f in V1_5_FIELDS]
+    top += [(f, v15) for f in V1_5_FIELDS] + [(f, v16) for f in V1_6_FIELDS]
     per_segment = (
         [(f, v12) for f in V1_2_FIELDS[1]] + [(f, v13) for f in V1_3_FIELDS[1]] + [(f, v14) for f in V1_4_FIELDS[1]]
     )
@@ -518,7 +603,7 @@ def _check_cost(c: Mapping[str, Any]) -> None:
     answered no case, and otherwise `loss_sum` is at most c_max · k and `realized_cost` is exactly
     loss_sum / (c_max · k), k = ⌊coverage · n + ½⌋ the answered cases (spec v1.4 §2)."""
     risk, cost, pvalue = c["risk"], c["cost"], c["pvalue"]
-    want = {"selective_error": "binomial", "selective_cost": "hoeffding_bentkus", "joint_error": None}[risk]
+    want = {"selective_error": "binomial", "selective_cost": "hoeffding_bentkus"}.get(risk)
     if (cost is not None) != (risk == "selective_cost") or pvalue != want:
         raise Invalid("cost, pvalue and risk disagree")
     if cost is not None:
@@ -758,6 +843,12 @@ class Verified:
         t = self._typed.get("tenant")
         return None if t is None else str(t)
 
+    def sequential(self) -> Mapping[str, Any] | None:
+        """A v1.6 certificate's attempt, pre-registration citation, records and per-class results; None
+        before v1.6."""
+        seq: Mapping[str, Any] | None = self._typed.get("sequential")
+        return seq
+
     def signer(self) -> Mapping[str, Any] | None:
         """Who signed a v1.5 certificate, `{"mode": "operator"}` or `{"mode": "hosted", "host": ...}`;
         None before v1.5."""
@@ -771,7 +862,13 @@ class Verified:
         have one score per option, or the map is `dr` in a certificate before v1.2, which did not
         define it. A consumer refuses a certificate whose map it does not apply (spec v1.2 §4)."""
         m = self._typed["calibration_map"]
-        if m["kind"] != "temperature" and self._typed["spec"] not in (SPEC_V1_2, SPEC_V1_3, SPEC_V1_4, SPEC_V1_5):
+        if m["kind"] != "temperature" and self._typed["spec"] not in (
+            SPEC_V1_2,
+            SPEC_V1_3,
+            SPEC_V1_4,
+            SPEC_V1_5,
+            SPEC_V1_6,
+        ):
             return None
         if len(scores) != len(self._typed["options"]):
             return None
@@ -834,17 +931,30 @@ def signed_bytes_v1_5(tenant: str, body_jcs: bytes) -> bytes:
     return f"{CONTEXT_V1_5}\n{tenant}\n".encode() + body_jcs
 
 
+def signed_bytes_v1_6(tenant: str, body_jcs: bytes) -> bytes:
+    """The bytes a v1.6 signature covers: `"decision-cert/certificate.v1.6" 0x0A tenant 0x0A JCS(body)` (spec
+    v1.6 §3)."""
+    return f"{CONTEXT_V1_6}\n{tenant}\n".encode() + body_jcs
+
+
+_V1_6_ONLY_SEQUENTIAL = (
+    "a v1.6 certificate is verified with its expected tenant, flow and environment (verify_sequential)"
+)
+
+
 def verify(v: Any, keys: Mapping[str, str]) -> Verified:
     """Verify `v` (a parsed JSON value) against `keys` (key id → base64url raw public key) and read it.
 
     For v1 to v1.4. A v1.5 certificate binds a tenant, so it is refused here; verify it with the tenant
-    the consumer expects, `verify_for_tenant`.
+    the consumer expects, `verify_for_tenant`. A v1.6 certificate is refused too (`verify_sequential`).
 
     Raises `Invalid`, `UntrustedKey`, `BadKey` or `BadSignature`, in that order of checking.
     """
     typed = _read(v)
     if typed["spec"] == SPEC_V1_5:
         raise Invalid("a v1.5 certificate is verified with its expected tenant (verify_for_tenant)")
+    if typed["spec"] == SPEC_V1_6:
+        raise Invalid(_V1_6_ONLY_SEQUENTIAL)
     kid = typed["signer_key_id"]
     if kid not in keys:
         raise UntrustedKey(kid)
@@ -898,11 +1008,14 @@ def verify_for_tenant(v: Any, tenant: str, keys: Mapping[str, TrustedKey]) -> Ve
     hashes to its id (check 2, `UntrustedKey`, `BadKey`); the key's entry allows the certificate's signer
     mode, a hosted entry with the certificate's `host` (check 3, `KeyMode`); and the signature verifies
     strictly over the v1.5 signed bytes built with the expected `tenant` (check 4, `BadSignature`). A v1
-    to v1.4 certificate binds no tenant: it verifies as with `verify`, and only under an `operator` entry.
+    to v1.4 certificate binds no tenant: it verifies as with `verify`, and only under an `operator` entry. A
+    v1.6 certificate is refused: it is verified with its expected flow and environment, `verify_sequential`.
     """
     if not _tenant_ok(tenant):
         raise Invalid(f"the expected tenant must be 1 to {MAX_TENANT} characters of A-Z a-z 0-9 . _ : -")
     typed = _read(v)
+    if typed["spec"] == SPEC_V1_6:
+        raise Invalid(_V1_6_ONLY_SEQUENTIAL)
     kid = typed["signer_key_id"]
     if typed["spec"] != SPEC_V1_5:
         if kid not in keys:
@@ -912,6 +1025,40 @@ def verify_for_tenant(v: Any, tenant: str, keys: Mapping[str, TrustedKey]) -> Ve
             raise KeyMode(kid)
         _check_signature(raw, typed, _bare_body(v))
         return _verified(v, typed)
+    return _tenant_bound(v, typed, tenant, keys, signed_bytes_v1_5)
+
+
+def verify_sequential(v: Any, tenant: str, keys: Mapping[str, TrustedKey], flow: str, env: str) -> Verified:
+    """Verify `v`, a `decision-certificate.v1.6`, for the expected `tenant`, `flow` and `env` (spec v1.6 §4), and
+    read it. The schema, every v1.5 check and v1.6's checks beyond the schema (§2.6, among them that every
+    pre-registered class crossed); then v1.5's checks 1 to 4 over the v1.6 signed bytes built with the expected
+    `tenant`; then check 5, `sequential.flow` equals `flow` (`WrongFlow`), and check 6, `sequential.env` equals
+    `env` (`WrongEnv`). Any other spec is refused."""
+    if not _tenant_ok(tenant):
+        raise Invalid(f"the expected tenant must be 1 to {MAX_TENANT} characters of A-Z a-z 0-9 . _ : -")
+    if not _tenant_ok(flow) or not _tenant_ok(env):
+        raise Invalid(f"the expected flow and environment must be 1 to {MAX_TENANT} characters of A-Z a-z 0-9 . _ : -")
+    typed = _read(v)
+    if typed["spec"] != SPEC_V1_6:
+        raise Invalid(f"verify_sequential verifies a {SPEC_V1_6} certificate, not {typed['spec']}")
+    verified = _tenant_bound(v, typed, tenant, keys, signed_bytes_v1_6)
+    seq = typed["sequential"]
+    if seq["flow"] != flow:
+        raise WrongFlow(seq["flow"])
+    if seq["env"] != env:
+        raise WrongEnv(seq["env"])
+    return verified
+
+
+def _tenant_bound(
+    v: Any,
+    typed: Mapping[str, Any],
+    tenant: str,
+    keys: Mapping[str, TrustedKey],
+    framing: Callable[[str, bytes], bytes],
+) -> Verified:
+    """v1.5's checks 1 to 4 for a certificate that binds its tenant (v1.5 or v1.6), with its signed bytes."""
+    kid = typed["signer_key_id"]
     if typed["tenant"] != tenant:
         raise WrongTenant(typed["tenant"])
     if kid not in keys:
@@ -924,7 +1071,7 @@ def verify_for_tenant(v: Any, tenant: str, keys: Mapping[str, TrustedKey]) -> Ve
     )
     if not allowed:
         raise KeyMode(kid)
-    _check_signature(raw, typed, signed_bytes_v1_5(tenant, _bare_body(v)))
+    _check_signature(raw, typed, framing(tenant, _bare_body(v)))
     return _verified(v, typed)
 
 
