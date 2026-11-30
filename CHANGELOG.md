@@ -3,6 +3,12 @@
 All notable changes to this repository. The spec (`decision-certificate.v1`, `v1.1`, `v1.2`, `v1.3`, `v1.4`, `v1.5` and `v1.6`, all
 frozen) is versioned separately; this log covers the crate, the verifiers, the fixtures and the docs.
 
+## Unreleased
+
+- **Cloud KMS signers**: `interop/kms-ed25519/gcp/` adds v1.6 certificates signed by a GCP Cloud KMS
+  `EC_SIGN_ED25519` key (pure Ed25519, plus three cases refused as `BadSignature`; Cloud KMS has no Ed25519ph),
+  checked by `verify.sh` through the Rust, Python and WebAssembly verifiers (DECISIONS V16-34).
+
 ## 0.10.0 — 2026-11-30 (tag `v0.10.0`)
 
 `decision-certificate.v1.6` (**frozen** 2026-11-30): a sequential, anytime-valid measurement per (tenant, flow,
@@ -40,7 +46,7 @@ verdicts.
   (`tools/gen_counting_vectors.py`, checked in CI).
 - **Cloud KMS signers**: `interop/kms-ed25519/` holds v1.6 certificates signed by an AWS KMS Ed25519 key (pure
   Ed25519, plus four cases refused as `BadSignature`, Ed25519ph among them), checked in CI through the Rust, Python
-  and WebAssembly verifiers. GCP Cloud KMS is not yet exercised.
+  and WebAssembly verifiers.
 - **Statistics review (2026-11-30)** folded into the draft: the null restated as an average over the joint past;
   outcomes by receipt time and after the decision; pre-known units, duplicate cases, unsealed and lost draws and
   erasures charged as errors and limited; a label-resolution contract with adjudication; observable options for

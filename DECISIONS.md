@@ -168,9 +168,14 @@ entries record what changed and why.
   `BadSignature`: a wrong tenant in the framing, the v1.5 context string, a flipped digest bit, and an
   `ED25519_PH_SHA_512` signature (prehash, `MessageType DIGEST`). The framing needs no change. The material is in
   `interop/kms-ed25519/`, and the key was scheduled for deletion after signing.
-- **V16-34. GCP Cloud KMS: PENDING.** `EC_SIGN_ED25519` has not been exercised yet. That run needs the owner to sign
-  in to gcloud again. The tool and `verify.sh` already handle `gcp/`
-  (`tools/kms_spike.py sign gcp` with `KMS_SPIKE_GCP_KEY`).
+- **V16-34. GCP Cloud KMS signs the v1.6 message as written (2026-11-30).** A Cloud KMS key with algorithm
+  `EC_SIGN_ED25519` (software protection) signs the same 73-byte §3 message as pure Ed25519 over the raw bytes. The
+  Rust CLI, the Python CLI and the npm package accept it, and refuse a wrong tenant in the framing, the v1.5 context
+  string and a flipped digest bit as `BadSignature`. Cloud KMS offers no Ed25519ph, so there is no prehash case for
+  this provider. With V16-33, both providers sign v1.6 without a change to the framing. The material is in
+  `interop/kms-ed25519/gcp/`. The key version was destroyed after signing (Cloud KMS holds it in
+  `DESTROY_SCHEDULED` for the key's 30-day default, then erases the key material); a key ring cannot be deleted in
+  Cloud KMS, so the empty ring and key remain, with no usable version.
 
 ### The format review before the freeze (2026-11-30)
 
