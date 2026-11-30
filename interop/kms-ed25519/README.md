@@ -8,8 +8,9 @@ signature. The signature is pure Ed25519 over the fixed-size message of spec v1.
 ```
 
 Rust, Python and the WebAssembly build all accept the result through their usual entry points. The material is one
-synthetic certificate, the v1.6 positive fixture `valid_hosted`, with each KMS key as its `hosted` signer. Each
-provider directory contains:
+synthetic certificate, the v1.6 positive fixture `valid_hosted` as it stood when the provider signed, with each
+KMS key as its `hosted` signer. The fixture may be regenerated later (the band in `aws/` predates its outward
+rounding); the signed bodies here stay as they were signed. Each provider directory contains:
 
 | File | What it is |
 |---|---|
@@ -41,7 +42,7 @@ signatures can't be regenerated. Ed25519 signatures are deterministic, but the p
 
 ```
 interop/kms-ed25519/verify.sh [wasm/dist]               # every case through the Rust CLI, the Python CLI and the npm package
-cd python && uv run python tools/kms_spike.py --check   # each body, message length and expectation rebuilt from the fixture
+cd python && uv run python tools/kms_spike.py --check   # one body per provider, its key id, each message length and expectation
 cd python && uv run python tools/kms_spike.py sign aws|gcp   # re-sign with a new key (KMS_SPIKE_AWS_KEY / KMS_SPIKE_GCP_KEY)
 ```
 

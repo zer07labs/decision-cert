@@ -351,13 +351,20 @@ fn at_least(s: Scaled, level: f64) -> bool {
     s.k > t.k || (s.k == t.k && s.m >= t.m)
 }
 
+/// The least `alpha`, per-class level `delta_c` and `tail_level` a v1.6 certificate may carry (spec v1.6
+/// §2.7): below it, `19 / level` or the tail's ratio can leave binary64's range and the recipe is undefined.
+pub const MIN_LEVEL: f64 = 1e-12;
+
+fn level_ok(x: f64) -> bool {
+    (MIN_LEVEL..1.0).contains(&x)
+}
+
 /// Whether a class with `n` tested records and `errors` errors crossed at level `delta_c`: its
 /// grid-mixture test supermartingale is at least `1 / delta_c` (spec v1.6 §1.3), by the spec's
 /// recipe. None when the inputs are out of range (`errors <= n <= 10^9`, `alpha` and `delta_c` in
-/// (0, 1)).
+/// [`MIN_LEVEL`], 1)).
 pub fn crossed(n: u64, errors: u64, alpha: f64, delta_c: f64) -> Option<bool> {
-    let open = |x: f64| x > 0.0 && x < 1.0;
-    if errors > n || n > MAX_TESTED || !open(alpha) || !open(delta_c) {
+    if errors > n || n > MAX_TESTED || !level_ok(alpha) || !level_ok(delta_c) {
         return None;
     }
     Some(at_least(mixture(n, errors, alpha), delta_c))
@@ -365,10 +372,9 @@ pub fn crossed(n: u64, errors: u64, alpha: f64, delta_c: f64) -> Option<bool> {
 
 /// Whether the tail monitor trips on `n` resolved tail units with `errors` errors at `level`: its
 /// mirrored grid mixture is at least `1 / level` (spec v1.6 §1.3). None when the inputs are out of
-/// range (`errors <= n <= 2^53 - 1`, `alpha` and `level` in (0, 1)).
+/// range (`errors <= n <= 2^53 - 1`, `alpha` and `level` in [`MIN_LEVEL`], 1)).
 pub fn tail_trips(n: u64, errors: u64, alpha: f64, level: f64) -> Option<bool> {
-    let open = |x: f64| x > 0.0 && x < 1.0;
-    if errors > n || n > MAX_COUNT || !open(alpha) || !open(level) {
+    if errors > n || n > MAX_COUNT || !level_ok(alpha) || !level_ok(level) {
         return None;
     }
     Some(at_least(tail_mixture(n, errors, alpha), level))
@@ -596,7 +602,7 @@ pub(crate) fn check(c: &Certificate) -> Result<(), CertError> {
         || p.fidelity_sample > MAX_COUNT
         || (recompute && p.fidelity_sample < 1)
         || (!recompute && p.fidelity_sample != 0)
-        || !(p.tail_level > 0.0 && p.tail_level < 1.0)
+        || !level_ok(p.tail_level)
     {
         return bad("preregistration out of range: no_news_rule observable_options not distinct options sorted bytewise, adjudication_days, max_window_days (7 to 3650 and at least 7 min_weekly_cycles), limits or pause_budget above 2^53 - 1, fidelity_sample (at least 1 under recompute, 0 under receipt) or tail_level");
     }
@@ -634,6 +640,9 @@ pub(crate) fn check(c: &Certificate) -> Result<(), CertError> {
     // results: one per class, in order, δ_c = delta / K, and every class crosses
     let delta = c.delta.unwrap_or(0.0);
     let delta_c = delta / values.len() as f64;
+    if !level_ok(c.alpha) || !level_ok(delta_c) {
+        return bad("alpha and delta / K must each be at least 10^-12 (spec v1.6 §2.7)");
+    }
     if s.results.len() != values.len()
         || !s
             .results
@@ -761,18 +770,18 @@ pub(crate) fn check(c: &Certificate) -> Result<(), CertError> {
         return bad("audit must be sample at the exploration rate with propensity logged under exploration, full-label at rate 1 without under ground_truth");
     }
     // dates
-    let start = timestamp(&window.start)?;
-    let end = timestamp(&window.end)?;
-    let cutoff = timestamp(&rr.cutoff)?;
-    let sealed = timestamp(&p.sealed_at)?;
-    let fitted = timestamp(&c.fitted_at)?;
-    let expires = timestamp(&c.expires_at)?;
+    let start = v16_timestamp(&window.start)?;
+    let end = v16_timestamp(&window.end)?;
+    let cutoff = v16_timestamp(&rr.cutoff)?;
+    let sealed = v16_timestamp(&p.sealed_at)?;
+    let fitted = v16_timestamp(&c.fitted_at)?;
+    let expires = v16_timestamp(&c.expires_at)?;
     let wait = Duration::hours(i64::from(w.unwrap_or(0)))
         + Duration::days(i64::from(p.label_horizon_days) + i64::from(p.adjudication_days));
     let span = end - start;
     if sealed > start
         || start > end
-        || end + wait > cutoff
+        || end.checked_add(wait).is_none_or(|t| t > cutoff)
         || cutoff > fitted
         || span < Duration::days(7 * i64::from(p.min_weekly_cycles))
         || span > Duration::days(i64::from(p.max_window_days))
@@ -780,10 +789,21 @@ pub(crate) fn check(c: &Certificate) -> Result<(), CertError> {
     {
         return bad("dates: sealed_at <= window.start <= window.end, window.end + resolution window + label_horizon_days + adjudication_days <= cutoff <= fitted_at, the window spans min_weekly_cycles weeks and at most max_window_days, and the paused seconds fit in it");
     }
-    if expires != cutoff + Duration::days(i64::from(p.ttl_days)) {
+    if cutoff.checked_add(Duration::days(i64::from(p.ttl_days))) != Some(expires) {
         return bad("expires_at must be record_range.cutoff + ttl_days days");
     }
     Ok(())
+}
+
+/// A v1.6 date (spec v1.6 §2.7): the spec's timestamp form, without a leap second, whose arithmetic
+/// the spec leaves to no convention.
+fn v16_timestamp(s: &str) -> Result<time::UtcDateTime, CertError> {
+    if s.len() == 20 && s.as_bytes()[17..19] == *b"60" {
+        return Err(CertError::Invalid(
+            "a v1.6 date has no leap second (seconds 60) (spec v1.6 §2.7)".to_string(),
+        ));
+    }
+    timestamp(s)
 }
 
 #[cfg(test)]

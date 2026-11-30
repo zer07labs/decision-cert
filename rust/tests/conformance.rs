@@ -561,8 +561,72 @@ fn explore_draws_match_the_counting_vectors() {
         assert_eq!(got, u["bucket"].as_u64(), "{u}");
         n += 1;
     }
-    assert!(n >= 29, "only {n} draw vectors");
+    // the comparison is between integers: bucket < r, never bucket < exploration_rate × 10000
+    let sel = &v["selection"];
+    let rate = sel["exploration_rate"].as_f64().unwrap();
+    let r = sel["rate_bp"].as_u64().unwrap();
+    assert!(
+        rate * 10000.0 > r as f64,
+        "the boundary rate's product exceeds r"
+    );
+    for c in sel["cases"].as_array().unwrap() {
+        let got = decision_cert::explore_bucket(
+            sel["salt"].as_str().unwrap(),
+            sel["experiment_id"].as_str().unwrap(),
+            c["unit"].as_str().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(Some(got), c["bucket"].as_u64(), "{c}");
+        assert_eq!(c["selected"].as_bool(), Some(got < r), "{c}");
+        n += 1;
+    }
+    // the business-event unit digest (spec v1.6 §1.1), recomputed here with HMAC-SHA-256 from SHA-256
+    let ud = &v["unit_digests"];
+    let key = hex_bytes(ud["key"].as_str().unwrap());
+    for c in ud["cases"].as_array().unwrap() {
+        let msg = format!(
+            "{}{}\n{}",
+            ud["message_prefix"].as_str().unwrap(),
+            ud["tenant"].as_str().unwrap(),
+            c["business_event_id"].as_str().unwrap()
+        );
+        let digest = hmac_sha256_hex(&key, msg.as_bytes());
+        assert_eq!(Some(digest.as_str()), c["unit_digest"].as_str(), "{c}");
+        let got = decision_cert::explore_bucket(
+            ud["salt"].as_str().unwrap(),
+            ud["experiment_id"].as_str().unwrap(),
+            &digest,
+        );
+        assert_eq!(got, c["bucket"].as_u64(), "{c}");
+        n += 1;
+    }
+    assert!(n >= 34, "only {n} draw vectors");
     // a salt that is not 64 lowercase hex has no draw and no commitment
     assert_eq!(decision_cert::salt_commitment(&"A".repeat(64)), None);
     assert_eq!(decision_cert::explore_bucket("00", "e", "u"), None);
+}
+
+fn hex_bytes(s: &str) -> Vec<u8> {
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+/// HMAC-SHA-256 (RFC 2104) for a key of at most 64 bytes, as lowercase hex.
+fn hmac_sha256_hex(key: &[u8], msg: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    assert!(key.len() <= 64);
+    let mut k = [0u8; 64];
+    k[..key.len()].copy_from_slice(key);
+    let pad = |b: u8| k.iter().map(|x| x ^ b).collect::<Vec<u8>>();
+    let inner = Sha256::new()
+        .chain_update(pad(0x36))
+        .chain_update(msg)
+        .finalize();
+    let outer = Sha256::new()
+        .chain_update(pad(0x5c))
+        .chain_update(inner)
+        .finalize();
+    outer.iter().map(|b| format!("{b:02x}")).collect()
 }

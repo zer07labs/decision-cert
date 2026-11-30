@@ -159,5 +159,47 @@
     "bucket": 9694
    }
   ]
+ },
+ "selection": {
+  "salt": "b8590f01ed09679a26daf7f4f5e6911ce5998f155f0b67ab792672f4ae7f3b37",
+  "experiment_id": "exp-01JD7Q2M8V00000000000000C1",
+  "exploration_rate": 0.0051,
+  "rate_bp": 51,
+  "cases": [
+   {
+    "unit": "boundary-12673",
+    "bucket": 50,
+    "selected": true
+   },
+   {
+    "unit": "boundary-2035",
+    "bucket": 51,
+    "selected": false
+   }
+  ]
+ },
+ "unit_digests": {
+  "key": "06a0e6fb137a3da156a39f9096c245788afde17c11a03775837e4242972f8b0d",
+  "tenant": "bank-a",
+  "message_prefix": "decision-cert.unit.v1\n",
+  "salt": "b8590f01ed09679a26daf7f4f5e6911ce5998f155f0b67ab792672f4ae7f3b37",
+  "experiment_id": "exp-01JD7Q2M8V00000000000000C1",
+  "cases": [
+   {
+    "business_event_id": "PAY-1",
+    "unit_digest": "21acc5690b0ff15e08df5974fa4311876b67fdb69518ab531d9d6a0da46a3a8a",
+    "bucket": 8076
+   },
+   {
+    "business_event_id": "loan/2026/000417",
+    "unit_digest": "816392eee9c6b0e0dd0edcc78a71129214349f4f2867313605359fe21684f9e9",
+    "bucket": 6170
+   },
+   {
+    "business_event_id": "évènement-1",
+    "unit_digest": "fa71185e04588f4b24d790fefaa35d7bfb68ced8b2bfd4d4aa7089d0bb3b88b9",
+    "bucket": 3441
+   }
+  ]
  }
 }

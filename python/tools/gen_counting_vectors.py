@@ -19,6 +19,7 @@ import copy
 import datetime as dt
 import hashlib
 import hmac
+import itertools
 import json
 import sys
 from pathlib import Path
@@ -941,6 +942,47 @@ def draws_vector() -> dict[str, Any]:
             for u in units
         ],
         "golden": {"salt": GOLDEN_SALT, "experiment_id": GOLDEN_EXPERIMENT, "units": golden},
+        "selection": selection_vector(),
+        "unit_digests": unit_digest_vector(),
+    }
+
+
+# A rate whose binary64 product exploration_rate * 10000 exceeds its basis points (spec v1.6 §1.7): r = 51.
+BOUNDARY_RATE_BP = 51
+
+
+def selection_vector() -> dict[str, Any]:
+    """The draw's comparison at a rate where the floating-point product misleads: a unit with bucket = r is out of the
+    slice and one with bucket = r - 1 is in, compared as integers (spec v1.6 §1.7)."""
+    r = BOUNDARY_RATE_BP
+    rate = r / 10000
+    assert rate * 10000 > r, "the boundary rate must be one whose binary64 product exceeds r"
+    cases = []
+    for want in (r - 1, r):
+        unit = next(
+            u for u in (f"boundary-{i}" for i in itertools.count()) if explore_bucket(SALT, EXPERIMENT, u) == want
+        )
+        cases.append({"unit": unit, "bucket": want, "selected": want < r})
+    return {"salt": SALT, "experiment_id": EXPERIMENT, "exploration_rate": rate, "rate_bp": r, "cases": cases}
+
+
+def unit_digest_vector() -> dict[str, Any]:
+    """The business-event unit digest (spec v1.6 §1.1) under the TEST tenant unit key, and each digest's bucket."""
+    events = ["PAY-1", "loan/2026/000417", "évènement-1"]
+    return {
+        "key": UNIT_KEY.hex(),
+        "tenant": TENANT,
+        "message_prefix": "decision-cert.unit.v1\n",
+        "salt": SALT,
+        "experiment_id": EXPERIMENT,
+        "cases": [
+            {
+                "business_event_id": e,
+                "unit_digest": (d := unit_digest(e)),
+                "bucket": explore_bucket(SALT, EXPERIMENT, d),
+            }
+            for e in events
+        ],
     }
 
 

@@ -16,10 +16,14 @@ or ARN; credentials and region from the usual AWS environment) or KMS_SPIKE_GCP_
 synthetic certificate are written.
 
   uv run python tools/kms_spike.py sign aws|gcp     calls the KMS and writes the case files
-  uv run python tools/kms_spike.py --check          rebuilds every case's body and message from the
-                                                    fixture and checks the written files against them
-                                                    (no network; the signatures are checked by the
-                                                    verifiers, interop/kms-ed25519/verify.sh)
+  uv run python tools/kms_spike.py --check          checks each provider's written files against one
+                                                    another: one body for every case, the key id from
+                                                    the public key, each message length and expectation
+                                                    rebuilt from that body (no network; the signatures
+                                                    are checked by the verifiers, interop/kms-ed25519/
+                                                    verify.sh). The body is the fixture as it stood when
+                                                    the provider signed; the fixture may have been
+                                                    regenerated since, and the keys are gone.
 """
 
 from __future__ import annotations
@@ -180,13 +184,17 @@ def check() -> int:
         m = json.loads(cases_file.read_text())
         keys = json.loads((d / "keys.json").read_text())
         ((kid, entry),) = keys.items()
-        body = body_for(base64.urlsafe_b64decode(entry["key"] + "=" * (-len(entry["key"]) % 4)))
-        if kid != body["signer_key_id"] or m["signer_key_id"] != kid:
+        raw = base64.urlsafe_b64decode(entry["key"] + "=" * (-len(entry["key"]) % 4))
+        pub = Ed25519PublicKey.from_public_bytes(raw)
+        body = {k: v for k, v in json.loads((d / "valid.cert.json").read_text()).items() if k != "signature"}
+        if not (kid == key_id(pub) == body["signer_key_id"] == m["signer_key_id"]):
             bad.append(f"{d.name}: key id does not match the public key")
+        if body["spec"] != SPEC_V1_6 or body["tenant"] != template()["certificate"]["tenant"]:
+            bad.append(f"{d.name}: not a v1.6 certificate for the fixture's tenant")
         for c in m["cases"]:
             cert = json.loads((d / f"{c['case']}.cert.json").read_text())
             if {k: v for k, v in cert.items() if k != "signature"} != body:
-                bad.append(f"{d.name}/{c['case']}: body is not the fixture's")
+                bad.append(f"{d.name}/{c['case']}: body differs from the valid case's")
             msg = message(body, "valid" if c["case"] == "prehash" else c["case"])
             if c != {"case": c["case"], "message_bytes": len(msg), **expected(c["case"])}:
                 bad.append(f"{d.name}/{c['case']}: expectation differs")
