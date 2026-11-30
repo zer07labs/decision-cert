@@ -1,0 +1,36 @@
+{
+  "provider": "gcp",
+  "key_spec": "EC_SIGN_ED25519",
+  "algorithm": "EC_SIGN_ED25519 (pure Ed25519)",
+  "signer_key_id": "ed25519:d8ec5781416b0923",
+  "tenant": "acme-bank",
+  "flow": "loan-intake",
+  "env": "live",
+  "now": "2026-12-01T00:00:00Z",
+  "cases": [
+    {
+      "case": "valid",
+      "message_bytes": 73,
+      "valid": true,
+      "error": null
+    },
+    {
+      "case": "wrong_tenant",
+      "message_bytes": 74,
+      "valid": false,
+      "error": "BadSignature"
+    },
+    {
+      "case": "wrong_version",
+      "message_bytes": 73,
+      "valid": false,
+      "error": "BadSignature"
+    },
+    {
+      "case": "flipped_digest",
+      "message_bytes": 73,
+      "valid": false,
+      "error": "BadSignature"
+    }
+  ]
+}
