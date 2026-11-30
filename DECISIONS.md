@@ -154,7 +154,8 @@ entries record what changed and why.
   ledger must match a unit across attempts, so the key is not rotated while the ledger depends on it. No key is
   destroyed on erasure: the tombstone is linkable only by a holder of the never-disclosed tenant key and the erased
   business event id, and its sufficiency rests on the tombstone rule, which counsel reviews. Verifiers treat the
-  digest as opaque, so the draw, the counting rules and the vectors do not change.
+  digest as opaque, so the draw and the counting rules do not change; the vectors gain `unit_key_id` and three
+  key vectors.
 - **V16-32. A second implementation of the counting rules.** The vectors came from one counter, so a misreading in it
   would be fixed into them. `python/tests/independent_counter.py` was written from the spec text alone and must
   reproduce every vector; the seven-day stop is also derived by hand.

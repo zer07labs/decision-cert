@@ -90,13 +90,17 @@ its findings are folded in.
     - A unit is the **assignment unit** the draw is computed for. With `unit_source` `business_event_id`, it is the
       business event, identified by the record's **unit digest**, so the retries of one payment or dispute share one
       draw. The unit digest is the lowercase hex of HMAC-SHA-256(*K*, `"decision-cert.unit.v1"` ‖ `0x0A` ‖ `tenant` ‖
-      `0x0A` ‖ *business event id*), where `tenant` is the certificate's tenant and the business event id the
-      tenant's id for the event, both as UTF-8, and *K* is the tenant's **unit key**: 32 bytes, one per tenant, named
+      `0x0A` ‖ *business event id*), where `tenant` is the tenant id in the form of the certificate's `tenant`
+      field (the digest is computed at decision time, before any certificate exists) and the business event id is
+      the record's business event id exactly as the tenant supplied it (non-empty, with no trimming or Unicode
+      normalisation), both as UTF-8, and *K* is the tenant's **unit key**: 32 bytes, one per tenant, named
       by its key id (`exploration.unit_key_id`, §2.3). The decision service holds *K*; it is never disclosed, and,
       unlike the salt, never revealed, so the digest cannot be recomputed from a business event id without it. Every
       unit of an attempt, and every unit in the exclusion ledger the attempt is checked against, is keyed under the
       attempt's `unit_key_id`; a tenant's unit key is not rotated while an attempt or the ledger depends on it, and an
-      issuer refuses an attempt whose ledger was keyed under another key id. A verifier treats the digest as opaque. With `unit_source` `decision_id`, it is the decision id of the
+      issuer refuses an attempt whose ledger was keyed under another key id. A rotation (after a compromise, say)
+      takes a new key id; the ledger must then be re-keyed under it from the business event ids still held before
+      the next attempt is pre-registered, and a unit whose id is no longer held cannot be matched again. A verifier treats the digest as opaque. With `unit_source` `decision_id`, it is the decision id of the
       unit's first record; each later record of the unit carries that id as its unit reference. Every record of a unit
       shares the unit's draw. A unit's **first record** is its earliest decided record.
     - **One case, one unit.** Units are deduplicated by case: when two units of the attempt have the same case digest,
