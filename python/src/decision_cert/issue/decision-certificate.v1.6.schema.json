@@ -515,10 +515,15 @@
             "model_verification",
             "eligibility",
             "limits",
+            "fidelity_sample",
             "interim_rule",
             "label_horizon_days",
+            "adjudication_days",
             "no_news_rule",
             "min_weekly_cycles",
+            "max_window_days",
+            "pause_budget",
+            "tail_level",
             "ttl_days",
             "stopping_rule"
           ],
@@ -666,7 +671,10 @@
               "additionalProperties": false,
               "required": [
                 "unclassifiable",
-                "lost_draws"
+                "lost_draws",
+                "duplicates",
+                "pre_known",
+                "erased"
               ],
               "properties": {
                 "unclassifiable": {
@@ -678,8 +686,28 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 9007199254740991
+                },
+                "duplicates": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "pre_known": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "erased": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
                 }
               }
+            },
+            "fidelity_sample": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
             },
             "interim_rule": {
               "enum": [
@@ -694,18 +722,33 @@
               "minimum": 1,
               "maximum": 3650
             },
+            "adjudication_days": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 365
+            },
             "no_news_rule": {
               "oneOf": [
                 {
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "label"
+                    "label",
+                    "observable_options"
                   ],
                   "properties": {
                     "label": {
                       "type": "string",
                       "minLength": 1
+                    },
+                    "observable_options": {
+                      "type": "array",
+                      "minItems": 1,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
                     }
                   }
                 },
@@ -718,6 +761,36 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 520
+            },
+            "max_window_days": {
+              "type": "integer",
+              "minimum": 7,
+              "maximum": 3650
+            },
+            "pause_budget": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "count",
+                "seconds"
+              ],
+              "properties": {
+                "count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "seconds": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "tail_level": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 1
             },
             "ttl_days": {
               "type": "integer",
@@ -807,7 +880,9 @@
           "additionalProperties": false,
           "required": [
             "basis",
-            "resolution"
+            "resolution",
+            "contested",
+            "adjudicated"
           ],
           "properties": {
             "basis": {
@@ -865,6 +940,16 @@
                   "maximum": 9007199254740991
                 }
               }
+            },
+            "contested": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "adjudicated": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
             }
           }
         },
@@ -875,6 +960,12 @@
             "health_digest",
             "draws",
             "unclassifiable",
+            "duplicates",
+            "pre_known",
+            "erased",
+            "rescored_untested",
+            "fidelity_checked",
+            "pauses",
             "tail"
           ],
           "properties": {
@@ -919,13 +1010,60 @@
               "minimum": 0,
               "maximum": 9007199254740991
             },
+            "duplicates": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "pre_known": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "erased": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "rescored_untested": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "fidelity_checked": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "pauses": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "count",
+                "seconds"
+              ],
+              "properties": {
+                "count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "seconds": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
             "tail": {
               "type": "object",
               "additionalProperties": false,
               "required": [
                 "decided",
                 "selected",
-                "status"
+                "status",
+                "resolved",
+                "errors"
               ],
               "properties": {
                 "decided": {
@@ -987,6 +1125,16 @@
                       "maximum": 9007199254740991
                     }
                   }
+                },
+                "resolved": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "errors": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
                 }
               }
             }
@@ -1004,6 +1152,7 @@
               "errors",
               "delta",
               "status",
+              "unsealed",
               "rescored"
             ],
             "properties": {
@@ -1082,6 +1231,11 @@
                     "maximum": 9007199254740991
                   }
                 }
+              },
+              "unsealed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000
               },
               "rescored": {
                 "type": "integer",
