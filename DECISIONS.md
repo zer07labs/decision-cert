@@ -37,7 +37,8 @@ for the owner's review in the spec's last section.
   could block certification forever with few records, and a case of an unlisted class is never automated.
 - **V16-7 (owner). δ_c = delta ÷ K.** As the design says. For the conjunction "every class crosses" the split is
   conservative (each class alone is valid at delta), but it keeps a class's statement valid when read alone. K is the
-  pre-registered class count.
+  pre-registered class count. Kept on the statistics review (2026-11-30, owner): the certificate-level bound would
+  hold at `delta` without the split; the split is what makes one class's statement hold at δ_c when it is read alone.
 - **V16-8 (owner). Counting basis `exploration` or `ground_truth`.** Under selective labels the outcome of an option
   not taken is not observed, so counting only the records where the agent happened to agree with the model would
   select them. The exploration slice is random and its action is forced to the model's option. The `follow_model`
@@ -99,3 +100,52 @@ for the owner's review in the spec's last section.
 - **V16-22. The counting rules are data.** The rules marked (review) in the spec await the statistics review; the
   reference counter (`decision_cert.issue.sequential`) and its vectors (`fixtures/v1.6-counting/`) fix the draft so
   that the review and any issuer elsewhere work from the same cases.
+
+### The statistics review (2026-11-30)
+
+An independent statistics review of the (review) rules returned ten required and ten advised changes. The owner
+answered its five questions (keep δ/K; a tripped tail monitor refuses; a non-personal tombstone after erasure;
+duplicates collapse to the earliest unit, with a limit; a pre-registered pause budget under an owner ceiling). These
+entries record what changed and why.
+
+- **V16-23. The null is about an average, over the joint past.** "Every unit's conditional error is at least alpha"
+  is a null that a single easy unit refutes, so its rejection said little. The null is now that the class's average
+  conditional error over its tested units up to the stop is at least alpha, each conditioned on everything before
+  the unit's first time in every class (the operator's information included), so pausing, abandoning and the stop
+  may depend on that past. The mixture's factorisation gives Ville's bound for the average null directly (§1.2 to
+  §1.4). The estimand is the attempt's own average, not a population rate (§5).
+- **V16-24. Outcomes by receipt time, after the decision; pre-known units charged.** A back-dated or pre-decision
+  outcome could choose a label. An outcome counts only when received after the executing record's decision and by
+  the horizon. A unit whose outcome could be known before the attempt (a record or outcome before the seal, or the
+  exclusion ledger keyed on the unit) is an error, counted and limited, never dropped.
+- **V16-25. Unsealed and lost draws are charged.** Letting a revealed answer expire unsealed, or losing its draw
+  record, removed a unit after its draw was seen. An answer is released only after a seal; an unsealed answered draw
+  in the automated region is a tested `not_executed` error, and each lost draw is an unclassifiable error in every
+  class from the first unit on. `results[].unsealed` states them, so Σ status + unsealed = n.
+- **V16-26 (owner). One case, one unit.** A case resubmitted under a new decision id or business event id bought a
+  fresh draw. Units with the same case digest collapse into the earliest, whose draw stands; duplicates are counted
+  and limited.
+- **V16-27. One label-resolution contract.** Settled outcomes only, the latest per source event, a contested unit
+  kept in the count and resolved by a blind, pre-registered adjudication within `adjudication_days`, else an error.
+  No-news only after an action in `observable_options`. Counted as `labels.contested` and `labels.adjudicated`.
+- **V16-28 (owner). The tail monitor refuses.** The certificate's counts stop at the first crossing, so later errors
+  never moved them. The tail's resolved units now run a mirrored grid mixture (the null "average at most alpha") at
+  the pre-registered `tail_level`; a trip refuses issuance, and the certificate states the tail's resolved units and
+  errors so a holder recomputes it. Units not resolved by the cutoff fall to the post-certification monitor, which
+  the certificate's force depends on (§4). A count-only mixture rather than the decision service's betting monitor,
+  because a verifier must recompute it from two numbers.
+- **V16-29 (owner). The pause budget and the maximum window.** A pause is fixed before the records it affects, so it
+  keeps validity, but an operator who pauses on bad early signals changes the estimand. The count and total seconds
+  of pauses are pre-registered under an owner ceiling, stated, and refused above the budget; the statement covers
+  un-paused time. `max_window_days` bounds the attempt: no crossing by then closes it unissued.
+- **V16-30. Re-scores are bound and sampled.** A re-score is computed after the outcomes are known. It must carry the
+  sealed case digest and the pre-registered release digest, a `recompute` release is checked bit for bit on a
+  pre-registered `fidelity_sample`, and selected units a re-score moved out of the automated region are counted
+  (`rescored_untested`).
+- **V16-31 (owner, subject to counsel). Erasure leaves a tombstone.** A per-unit row with no case bytes (unit digest
+  keyed under the subject's key, destroyed with the data; draw, class, tested flag, resolution, error bit) survives
+  erasure, and `data_hash` stays recomputable from the rows (a thirteenth row entry, `erased`). A unit erased before it
+  matured is an error; erased units are counted and limited.
+- **V16-32. A second implementation of the counting rules.** The vectors came from one counter, so a misreading in it
+  would be fixed into them. `python/tests/independent_counter.py` was written from the spec text alone and must
+  reproduce every vector; the seven-day stop is also derived by hand.

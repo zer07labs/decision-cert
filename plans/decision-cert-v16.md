@@ -165,3 +165,16 @@ with the fixed-size signed message). K0 holds: no merge, no tag, no publish; the
 
 Before the freeze (not this unit): the statistics review of the (review) rules, the signer spike for the fixed-size
 message, and the owner's approval of the format.
+
+## r2: the statistics review (2026-11-30)
+
+The independent statistics review (M1 to M10, S1 to S10) with the owner's answers to its five questions. K0 holds:
+the PR stays a draft. Mirroring the restated null (M1, M2) into the integration plan is the plan owner's.
+
+| # | Phase | Status |
+|---|---|---|
+| S-P1 | Spec and schema: the average null over the joint past; the label contract; pre-known, duplicate, unsealed, lost and erased units; bound re-scores; the tail monitor; pause budget and maximum window; S2 to S10 text | DONE |
+| S-P2 | Both verifiers (checks, `tail_trips`), the structural parser, wasm (via the crate), positive and negative fixtures, oracle tests | DONE |
+| S-P3 | Reference counter and counting vectors for every new rule and boundary | DONE |
+| S-P4 | Independent second counter from the spec text, compared on every vector | DONE |
+| S-P5 | DECISIONS V16-23 to V16-32, CHANGELOG, gates, verification pass, report | DONE |

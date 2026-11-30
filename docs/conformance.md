@@ -38,7 +38,10 @@ Each `fixtures/*.json` file is an object:
 
 The v1.6 set ([`fixtures/v1.6/`](../fixtures/v1.6/)) belongs to a **draft** spec and changes until it is frozen; a
 verifier that supports only frozen specs rejects it with `spec is not`. Its counting vectors
-([`fixtures/v1.6-counting/`](../fixtures/v1.6-counting/)) are for issuers, not verifiers.
+([`fixtures/v1.6-counting/`](../fixtures/v1.6-counting/)) are for issuers, not verifiers: they come from the
+reference counter, and a second counter written from the spec text alone
+([`python/tests/independent_counter.py`](../python/tests/independent_counter.py)) reproduces every one. A v1.6
+verifier also recomputes the tail monitor (`tail_trips`) from `reconciliation.tail.resolved` and `.errors`.
 
 For every file, a conforming verifier must:
 

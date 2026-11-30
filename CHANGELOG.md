@@ -19,9 +19,19 @@ before the freeze. v1 to v1.5 are unchanged, and so are their fixtures and verdi
   against the pre-registration. `explore_bucket` and `salt_commitment` are exported from both packages. The npm
   package gains the error names `WrongFlow` and `WrongEnv`.
 - **CLI**: `decision-cert verify … --tenant T --flow F --env E` (Rust and Python) verifies a v1.6 certificate.
-- **Fixtures**: `fixtures/v1.6/` (115 documents, 749 schema-invalid mutations), and the counting vectors
+- **Fixtures**: `fixtures/v1.6/`, and the counting vectors
   `fixtures/v1.6-counting/` from the reference counter `decision_cert.issue.sequential`
   (`tools/gen_counting_vectors.py`, checked in CI).
+- **Statistics review (2026-11-30)** folded into the draft: the null restated as an average over the joint past;
+  outcomes by receipt time and after the decision; pre-known units, duplicate cases, unsealed and lost draws and
+  erasures charged as errors and limited; a label-resolution contract with adjudication; observable options for
+  no-news; bound re-scores with a fidelity sample; the tail monitor (a tripped monitor refuses issuance); a pause
+  budget and a maximum window. New fields: `preregistration.{fidelity_sample, adjudication_days, max_window_days,
+  pause_budget, tail_level}`, `limits.{duplicates, pre_known, erased}`, `no_news_rule.observable_options`,
+  `results[].unsealed`, `labels.{contested, adjudicated}`, `reconciliation.{duplicates, pre_known, erased,
+  rescored_untested, fidelity_checked, pauses}`, `tail.{resolved, errors}`; a thirteenth `data_hash` row entry.
+  `tail_trips` is exported from both packages. `fixtures/v1.6/` is now 143 documents and 864 mutations; the counting
+  vectors cover each new rule and its boundaries, and an independent second counter reproduces them.
 
 ## 0.9.1 — unreleased (tag `v0.9.1` on the merge commit)
 
