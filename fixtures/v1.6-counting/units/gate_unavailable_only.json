@@ -9,9 +9,12 @@
   "rate_bp": 2000,
   "unit_source": "decision_id",
   "resolution_window_hours": 24,
+  "sealed_at": "2026-08-31T00:00:00Z",
   "label_horizon_days": 30,
-  "no_news_label": null,
+  "adjudication_days": 0,
+  "no_news_rule": null,
   "model_verification": "recompute",
+  "release": "sha256:c9d67c6a44ef8074339130295f2bc327d14d3aaef0fa3d90298f89e4869fe6d1",
   "options": [
    "approve",
    "decline"
@@ -30,14 +33,27 @@
   },
   "limits": {
    "unclassifiable": 3,
-   "lost_draws": 0
+   "lost_draws": 0,
+   "duplicates": 3,
+   "pre_known": 3,
+   "erased": 3
   },
   "alpha": 0.05,
   "delta": 0.05,
   "min_weekly_cycles": 1,
+  "max_window_days": 3650,
+  "tail_level": 0.01,
+  "pause_budget": {
+   "count": 2,
+   "seconds": 86400
+  },
+  "pauses": [],
+  "fidelity_sample": 0,
+  "fidelity": [],
+  "excluded_units": [],
   "cutoff": "2027-10-06T00:00:00Z",
   "enrollment_close": "2026-10-31T00:00:00Z",
-  "draws": [],
+  "draw_records": [],
   "lost_draws": 0
  },
  "records": [
@@ -53,11 +69,16 @@
    "scores": null,
    "rescore": null,
    "confirmed_at": "2026-09-01T02:00:00Z",
-   "outcome": {
-    "label": "approve",
-    "at": "2026-09-06T01:00:00Z",
-    "basis": "action_conditional"
-   },
+   "outcomes": [
+    {
+     "label": "approve",
+     "at": "2026-09-06T01:00:00Z",
+     "source": "feed",
+     "settled": true,
+     "basis": "action_conditional"
+    }
+   ],
+   "adjudication": null,
    "case_digest": "sha256:d614523ecaf6a36f0fb50f66b4298041f60b9396fc12ded9bb84a71dc415ece2",
    "amount": 1200
   }
@@ -67,12 +88,18 @@
    {
     "unit": "dec:bank-a:loan-intake:000077",
     "first": "decision-api:sha256:711430f6164e93803d93428bc1fab80f41e213bb197689307de8606d437c3038",
+    "time": "2026-09-01T01:00:00Z",
+    "duplicates": [],
     "selected": true,
     "tested": true,
     "class": null,
     "unclassifiable": true,
     "rescored": false,
     "resolution": "not_executed",
+    "contested": false,
+    "pre_known": false,
+    "erased": false,
+    "mature": true,
     "error": true,
     "executing": null,
     "in_tail": false

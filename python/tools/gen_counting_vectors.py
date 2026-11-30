@@ -33,6 +33,7 @@ T0 = dt.datetime(2026, 9, 1, tzinfo=dt.UTC)
 OPTIONS = ["approve", "decline"]
 GOOD = [0.97, 0.03]  # the model answers approve, confidently
 LOW = [0.6, 0.4]  # below abstain_below: not automated
+RELEASE = "sha256:" + hashlib.sha256(b"decision-cert v1.6 counting vector release").hexdigest()
 
 # The bp2 bucket golden vectors' inputs and outputs (an independent implementation of the same formula): the salt
 # (hex), the experiment id, and each unit with its bucket.
@@ -68,21 +69,31 @@ def attempt(**over: Any) -> dict[str, Any]:
         "rate_bp": 2000,
         "unit_source": "decision_id",
         "resolution_window_hours": 24,
+        "sealed_at": ts(-24),
         "label_horizon_days": 30,
-        "no_news_label": None,
+        "adjudication_days": 0,
+        "no_news_rule": None,
         "model_verification": "recompute",
+        "release": RELEASE,
         "options": OPTIONS,
         "automate_options": ["approve"],
         "abstain_below": 0.9,
         "classes": {"by": "none", "field": None, "values": []},
         "eligibility": {"max_amount": 5000},
-        "limits": {"unclassifiable": 3, "lost_draws": 0},
+        "limits": {"unclassifiable": 3, "lost_draws": 0, "duplicates": 3, "pre_known": 3, "erased": 3},
         "alpha": 0.05,
         "delta": 0.05,
         "min_weekly_cycles": 1,
+        "max_window_days": 3650,
+        "tail_level": 0.01,
+        "pause_budget": {"count": 2, "seconds": 86400},
+        "pauses": [],
+        "fidelity_sample": 0,
+        "fidelity": [],
+        "excluded_units": [],
         "cutoff": ts(24 * 400),
         "enrollment_close": ts(24 * 60),
-        "draws": [],
+        "draw_records": [],
         "lost_draws": 0,
     }
     a.update(over)
@@ -134,12 +145,34 @@ def rec(
         "scores": scores,
         "rescore": None,
         "confirmed_at": ts(hours + confirmed) if confirmed is not None else None,
-        "outcome": {"label": label, "at": ts(hours + label_after), "basis": basis} if label is not None else None,
+        "outcomes": [outcome(label, hours + label_after, basis)] if label is not None else [],
+        "adjudication": None,
         "case_digest": "sha256:" + hashlib.sha256(unit.encode()).hexdigest(),
         "amount": 1200,
     }
     r.update(extra)
+    if isinstance(r["rescore"], list):  # bound to the record's case and the pre-registered release
+        r["rescore"] = {"scores": r["rescore"], "case_digest": r["case_digest"], "release": RELEASE}
     return r
+
+
+def outcome(
+    label: str, hours: float, basis: str = "action_conditional", source: str = "feed", settled: bool = True
+) -> dict[str, Any]:
+    """An outcome received `hours` after T0."""
+    return {"label": label, "at": ts(hours), "source": source, "settled": settled, "basis": basis}
+
+
+def draw(r: dict[str, Any]) -> dict[str, Any]:
+    """The decision service's draw record of a record's answer."""
+    return {
+        "unit": r["unit_ref"] or r["decision_id"],
+        "at": r["decided_at"],
+        "scores": r["scores"],
+        "case_digest": r["case_digest"],
+        "amount": r.get("amount"),
+        **({"segment": r["segment"]} if "segment" in r else {}),
+    }
 
 
 def units_vectors() -> dict[str, dict[str, Any]]:
@@ -354,14 +387,14 @@ def units_vectors() -> dict[str, dict[str, Any]]:
         "no_news_feed_complete",
         "no outcome by the horizon under a no-news rule, feed complete: no_news",
         [rec(u, "q1", 1, label=None)],
-        attempt(no_news_label="approve"),
+        attempt(no_news_rule={"label": "approve", "observable_options": ["approve"]}),
     )
     u = next(sel)
     vec(
         "no_news_feed_outage",
         "no outcome by the horizon, the feed's watermark short of it: missing_as_error",
         [rec(u, "q1", 1, label=None, feed_complete=False)],
-        attempt(no_news_label="approve"),
+        attempt(no_news_rule={"label": "approve", "observable_options": ["approve"]}),
     )
     u = next(sel)
     vec(
@@ -421,6 +454,229 @@ def units_vectors() -> dict[str, dict[str, Any]]:
         [rec("dec:bank-a:loan-intake:g3", "t3", 1, explore=None)],
         gt,
     )
+    # the statistics review's rules (spec v1.6 §1.1), and the boundaries of each time rule (S1)
+    more = iter(unit_ids(True, 40, "dec:bank-a:loan-intake:r"))
+    u = next(more)
+    vec(
+        "outcome_at_decision_time",
+        "an outcome received at the executing record's decided_at (not after it) is ignored: missing_as_error",
+        [rec(u, "o1", 1, label_after=0)],
+    )
+    u = next(more)
+    vec(
+        "outcome_at_horizon",
+        "an outcome received exactly at the horizon counts: observed",
+        [rec(u, "o1", 1, label_after=24 * 30)],
+    )
+    u = next(more)
+    vec(
+        "confirmed_at_horizon",
+        "an execution confirmation received exactly at the horizon counts: executed",
+        [rec(u, "c1", 1, confirmed=24 * 30)],
+    )
+    u = next(more)
+    vec(
+        "recommit_at_window_edge",
+        "a compliant re-commit exactly W after the first record is inside the window: not an error",
+        [rec(u, "r1", 1, "explore_refused", action=None, confirmed=None, label=None), rec(u, "r2", 25, first=False)],
+    )
+    u = next(more)
+    edge = attempt(cutoff=ts(1 + 24 + 24 * 30))
+    vec(
+        "mature_at_cutoff",
+        "first time + W + horizon equal to the cutoff: mature; one second later is not",
+        [rec(u, "m1", 1), rec(next(more), "m2", 1 + 1 / 3600)],
+        edge,
+    )
+    u = next(more)
+    vec(
+        "provisional_outcome_ignored",
+        "only a provisional outcome by the horizon: it never counts, missing_as_error",
+        [rec(u, "p1", 1, label=None, outcomes=[outcome("approve", 30, settled=False)])],
+    )
+    u = next(more)
+    vec(
+        "correction_replaces_label",
+        "a later settled outcome of the same source event replaces the earlier one: observed with the later label",
+        [rec(u, "k1", 1, label=None, outcomes=[outcome("approve", 30), outcome("decline", 60)])],
+    )
+    u = next(more)
+    vec(
+        "contested_unadjudicated",
+        "two sources' latest settled labels disagree and no adjudication came by the period: contested, "
+        "missing_as_error",
+        [rec(u, "k1", 1, label=None, outcomes=[outcome("approve", 30), outcome("decline", 40, source="bureau")])],
+    )
+    u = next(more)
+    vec(
+        "contested_adjudicated",
+        "a contested unit adjudicated within the adjudication period: observed with the adjudicated label",
+        [
+            rec(
+                u,
+                "k1",
+                1,
+                label=None,
+                outcomes=[outcome("approve", 30), outcome("decline", 40, source="bureau")],
+                adjudication={"label": "approve", "at": ts(1 + 24 * 32)},
+            )
+        ],
+        attempt(adjudication_days=5),
+    )
+    u = next(more)
+    vec(
+        "contested_adjudicated_late",
+        "an adjudication after the horizon + adjudication period is ignored: missing_as_error",
+        [
+            rec(
+                u,
+                "k1",
+                1,
+                label=None,
+                outcomes=[outcome("approve", 30), outcome("decline", 40, source="bureau")],
+                adjudication={"label": "approve", "at": ts(1 + 24 * 36)},
+            )
+        ],
+        attempt(adjudication_days=5),
+    )
+    u = next(more)
+    vec(
+        "no_news_unobservable_action",
+        "no outcome under a no-news rule, but the executed action is not an observable option: missing_as_error",
+        [rec(u, "q1", 1, label=None)],
+        attempt(no_news_rule={"label": "approve", "observable_options": ["decline"]}),
+    )
+    gt_news = attempt(
+        basis="ground_truth",
+        experiment_id=None,
+        salt=None,
+        salt_commitment=None,
+        rate_bp=None,
+        unit_source=None,
+        resolution_window_hours=None,
+        eligibility={},
+        no_news_rule={"label": "approve", "observable_options": ["approve"]},
+    )
+    vec(
+        "ground_truth_no_news",
+        "ground_truth, no outcome, the executed action observable, feed complete: no_news; an unobservable action: "
+        "missing_as_error",
+        [
+            rec("dec:bank-a:loan-intake:gn1", "gn1", 1, explore=None, label=None),
+            rec(
+                "dec:bank-a:loan-intake:gn2", "gn2", 2, explore=None, label=None, action="decline", scores=[0.05, 0.95]
+            ),
+        ],
+        {**gt_news, "automate_options": ["approve", "decline"]},
+    )
+    u = next(more)
+    vec(
+        "missing_amount_ineligible",
+        "a case with no amount under max_amount is ineligible: not tested",
+        [rec(u, "a1", 1, amount=None)],
+    )
+    u, dup = next(sel), next(unsel)
+    case = "sha256:" + hashlib.sha256(b"one case, two decision ids").hexdigest()
+    vec(
+        "duplicate_case_collapses",
+        "an unselected unit's case resubmitted under a new decision id that the draw would select: the duplicate "
+        "collapses into the earliest unit, whose draw stands; not tested",
+        [rec(dup, "d1", 1, explore=False, case_digest=case), rec(u, "d2", 2, case_digest=case)],
+    )
+    u, dup = next(more), next(unsel)
+    vec(
+        "duplicate_executes_other_action",
+        "a selected unit refused; its case resubmitted under another decision id executes another action first: an "
+        "error of the earliest unit",
+        [
+            rec(u, "d1", 1, "explore_refused", action=None, confirmed=None, label=None, case_digest=case),
+            rec(dup, "d2", 2, explore=False, action="decline", case_digest=case),
+            rec(u, "d3", 3, first=False, case_digest=case),
+        ],
+    )
+    u = next(more)
+    vec(
+        "pre_known_in_ledger",
+        "a tested unit in the exclusion ledger: a pre-known error, never dropped",
+        [rec(u, "x1", 1)],
+        attempt(excluded_units=[u]),
+    )
+    u = next(more)
+    vec(
+        "pre_known_record_before_seal",
+        "a unit with a record before the pre-registration was sealed: the earlier record is not the attempt's, and "
+        "the unit is a pre-known error",
+        [
+            rec(u, "y0", -30, "explore_refused", action=None, confirmed=None, label=None),
+            rec(u, "y1", 1, first=False),
+        ],
+    )
+    u = next(more)
+    vec(
+        "pre_known_outcome_before_seal",
+        "an outcome received before the pre-registration was sealed: a pre-known error",
+        [rec(u, "y1", 1, outcomes=[outcome("approve", -30), outcome("approve", 30)])],
+    )
+    u = next(more)
+    vec(
+        "erased_before_maturity",
+        "a tested unit erased before it matured: an erased error",
+        [rec(u, "e1", 1, erased_at=ts(24 * 10))],
+    )
+    u = next(more)
+    vec(
+        "erased_after_maturity",
+        "a tested unit erased after it matured keeps its resolution",
+        [rec(u, "e1", 1, erased_at=ts(24 * 40))],
+    )
+    u = next(more)
+    vec(
+        "erased_before_rescore",
+        "a unit that must be re-scored whose case was erased: unclassifiable, an erased error",
+        [rec(u, "e1", 1, "score_unavailable", action="decline", scores=None, case_retained=False, erased_at=ts(5))],
+    )
+    u = next(more)
+    vec(
+        "rescore_unbound",
+        "a re-score not bound to the record's case: refused",
+        [
+            rec(
+                u,
+                "s1",
+                1,
+                "score_unavailable",
+                action="decline",
+                scores=None,
+                rescore={"scores": GOOD, "case_digest": "sha256:" + "1" * 64, "release": RELEASE},
+            )
+        ],
+    )
+    u, v = next(more), next(more)
+    vec(
+        "unsealed_draws",
+        "two answered selected draws with no sealed record: tested not_executed errors, one in its class, one "
+        "unclassifiable (no score)",
+        [],
+        attempt(
+            draw_records=[
+                draw(rec(u, "w1", 1)),
+                {**draw(rec(v, "w2", 2)), "scores": None},
+            ]
+        ),
+    )
+    vec(
+        "unsealed_draw_not_selected",
+        "a draw record whose unit the draw does not select: refused",
+        [],
+        attempt(draw_records=[draw(rec(next(unsel), "w3", 1))]),
+    )
+    u = next(more)
+    vec(
+        "decided_while_paused",
+        "a record decided while the domain was paused: refused",
+        [rec(u, "z1", 5)],
+        attempt(pauses=[{"start": ts(4), "end": ts(6)}]),
+    )
     return out
 
 
@@ -434,7 +690,7 @@ def stop_vectors() -> dict[str, dict[str, Any]]:
         min_weekly_cycles=1,
         cutoff=ts(24 * 135),
         enrollment_close=ts(24 * 134),
-        limits={"unclassifiable": 3, "lost_draws": 2},
+        limits={"unclassifiable": 3, "lost_draws": 2, "duplicates": 3, "pre_known": 3, "erased": 3},
     )
     sel = unit_ids(True, 420, "dec:bank-a:loan-intake:s")
     unsel = unit_ids(False, 300, "dec:bank-a:loan-intake:u")
@@ -451,7 +707,10 @@ def stop_vectors() -> dict[str, dict[str, Any]]:
     while day < 134:
         records.append(rec(sel[si], f"s{si}", 24 * day, label="decline" if si % 4 else "approve"))
         si, day = si + 1, day + 1
-    a["draws"] = [r["decision_id"] for r in records if r["explore"]] + ["dec:bank-a:loan-intake:unsealed-1"]
+    unsealed = unit_ids(True, 1, "dec:bank-a:loan-intake:w")[0]
+    a["draw_records"] = [draw(r) for r in records if r["explore"]] + [
+        draw(rec(unsealed, "w0", 10))  # answered in the automated region and never sealed: a tested error
+    ]
     a["lost_draws"] = 1
 
     def vec(name: str, why: str, at: dict[str, Any], rs: list[dict[str, Any]]) -> None:
@@ -481,18 +740,20 @@ def stop_vectors() -> dict[str, dict[str, Any]]:
         dark[i].update(status="gate_unavailable", explore=None, scores=None, action="decline")
     dark_a = copy.deepcopy(a)
     unseen = {dark[i]["decision_id"] for i in (2, 6)}  # the decision service never answered these draws
-    dark_a["draws"] = [d for d in a["draws"] if d not in unseen]
+    # only the unclassifiable units: no lost or unsealed draws in these two vectors
+    dark_a["draw_records"] = [d for d in a["draw_records"] if d["unit"] not in unseen and d["unit"] != unsealed]
+    dark_a["lost_draws"] = 0
     vec("unclassifiable_within_limit", "two unclassifiable units within the limit: errors in every class", dark_a, dark)
     strict = copy.deepcopy(a)
-    strict["limits"] = {"unclassifiable": 1, "lost_draws": 2}
-    strict["draws"] = dark_a["draws"]
+    strict["limits"] = {**a["limits"], "unclassifiable": 1}
+    strict["draw_records"] = dark_a["draw_records"]
+    strict["lost_draws"] = 0
     vec("too_many_unclassifiable", "unclassifiable units above the pre-registered limit: refused", strict, dark)
     # two segment classes (K = 2): an unclassifiable unit counts in both, so the results' n sum to tested + 1
     seg = attempt(
         label_horizon_days=horizon,
         cutoff=ts(24 * 135),
         enrollment_close=ts(24 * 134),
-        limits={"unclassifiable": 3, "lost_draws": 0},
         classes={"by": "segment", "field": "segment", "values": ["east", "west"]},
     )
     seg_sel = unit_ids(True, 340, "dec:bank-a:loan-intake:k")
@@ -501,13 +762,86 @@ def stop_vectors() -> dict[str, dict[str, Any]]:
         seg_records.append(rec(d, f"k{i}", float(i), segment="east" if i % 2 else "west"))
     seg_records.append(rec(seg_sel[336], "k-late", 24 * 30, segment="east"))  # in the tail
     seg_records[3].update(status="gate_unavailable", explore=None, scores=None, action="decline")
-    seg["draws"] = [r["decision_id"] for r in seg_records if r["status"] != "gate_unavailable"]
+    seg["draw_records"] = [draw(r) for r in seg_records if r["status"] != "gate_unavailable"]
     vec(
         "segment_classes_with_unclassifiable",
         "two segment classes: the unclassifiable unit is an error in each, so the results' n sum to tested + (K - 1)",
         seg,
         seg_records,
     )
+    # the tail monitor (spec v1.6 §1.3, §1.6): issued later, the 120-day tail has matured
+    matured = copy.deepcopy(a)
+    matured["cutoff"] = ts(24 * 300)
+    vec(
+        "tail_monitor_tripped",
+        "the day-134 attempt issued once its tail matured: three in four tail units are errors, the tail monitor "
+        "trips and issuance is refused",
+        matured,
+        records,
+    )
+    quiet = copy.deepcopy(records)
+    for r in quiet:
+        if r["outcomes"] and r["outcomes"][0]["label"] == "decline" and r["explore"]:
+            r["outcomes"][0]["label"] = "approve"
+    quiet[-1]["outcomes"][0]["label"] = "decline"  # one tail error
+    vec(
+        "tail_monitor_quiet",
+        "the same attempt with one tail error: the monitor does not trip, the tail's resolved units are stated",
+        matured,
+        quiet,
+    )
+    capped = copy.deepcopy(a)
+    capped["max_window_days"] = 6
+    vec("max_window_exceeded", "no crossing within the maximum window: the attempt closes unissued", capped, records)
+    paused = copy.deepcopy(a)
+    paused["pauses"] = [{"start": ts(73.1), "end": ts(73.4)}, {"start": ts(-5), "end": ts(-4)}]  # between records
+    vec(
+        "pause_within_budget",
+        "a pause inside the window is counted and its seconds stated; one before the window is not",
+        paused,
+        records,
+    )
+    over = copy.deepcopy(paused)
+    over["pause_budget"] = {"count": 2, "seconds": 1079}
+    vec("pause_budget_exceeded", "paused seconds above the budget: refused", over, records)
+    fid = copy.deepcopy(a)
+    fid["fidelity_sample"] = 2
+    fid["fidelity"] = [
+        {"record": records[0]["record"], "scores": GOOD},
+        {"record": records[2]["record"], "scores": GOOD},
+    ]
+    vec("fidelity_checked", "a recompute release with its fidelity sample bit-identical", fid, records)
+    bad_fid = copy.deepcopy(fid)
+    bad_fid["fidelity"][1] = {"record": records[2]["record"], "scores": [0.97, 0.030000000000000002]}
+    vec("fidelity_mismatch", "a fidelity re-score one bit off the sealed score: refused", bad_fid, records)
+    dups = copy.deepcopy(records)
+    shared = dups[0]["case_digest"]
+    for i in (4, 8, 12, 16):  # four later units resubmit the first unit's case
+        dups[i]["case_digest"] = shared
+    vec("too_many_duplicates", "duplicate units above the pre-registered limit: refused", a, dups)
+    known = copy.deepcopy(a)
+    known["lost_draws"] = 0  # only the pre-known errors, so the attempt still crosses
+    known["draw_records"] = [d for d in a["draw_records"] if d["unit"] != unsealed]
+    known["limits"] = {**a["limits"], "pre_known": 1}
+    known["excluded_units"] = [records[i]["decision_id"] for i in (0, 2)]
+    vec("too_many_pre_known", "tested pre-known units above the pre-registered limit: refused", known, records)
+    rescored = copy.deepcopy(records)
+    rescored[2].update(status="score_unavailable", scores=None, action="decline", label=None)
+    rescored[2]["rescore"] = {"scores": LOW, "case_digest": rescored[2]["case_digest"], "release": RELEASE}
+    rescored[2]["outcomes"] = []
+    vec(
+        "rescored_untested_counted",
+        "a selected unit re-scored out of the automated region is untested by rule and counted",
+        a,
+        rescored,
+    )
+    # the stop at the seven-day span, derived by hand: one zero-error selected unit an hour crosses at alpha 0.05,
+    # delta 0.05 after 90 units (DECISIONS V16-3), long before the window spans seven days; so the stop is the unit at
+    # exactly 168 hours, the first whose span is at least seven days
+    span = attempt(cutoff=ts(24 * 60), enrollment_close=ts(24 * 30))
+    hourly = [rec(d, f"h{i}", float(i)) for i, d in enumerate(unit_ids(True, 200, "dec:bank-a:loan-intake:h"))]
+    span["draw_records"] = [draw(r) for r in hourly]
+    vec("stop_at_seven_day_span", "the stop is the unit at exactly seven days (hand-derived)", span, hourly)
     return out
 
 

@@ -90,6 +90,23 @@ EXPECTED_UNITS: dict[str, tuple[str, bool]] = {
     "rescored_in_region": ("not_executed", True),
     "unscored_receipt_release": ("not_executed", True),
     "prepared_no_commit": ("not_executed", True),
+    "outcome_at_decision_time": ("missing_as_error", True),
+    "outcome_at_horizon": ("observed", False),
+    "confirmed_at_horizon": ("observed", False),
+    "recommit_at_window_edge": ("observed", False),
+    "provisional_outcome_ignored": ("missing_as_error", True),
+    "correction_replaces_label": ("observed", True),
+    "contested_unadjudicated": ("missing_as_error", True),
+    "contested_adjudicated": ("observed", False),
+    "contested_adjudicated_late": ("missing_as_error", True),
+    "no_news_unobservable_action": ("missing_as_error", True),
+    "duplicate_executes_other_action": ("not_executed", True),
+    "pre_known_in_ledger": ("observed", True),
+    "pre_known_record_before_seal": ("observed", True),
+    "pre_known_outcome_before_seal": ("observed", True),
+    "erased_before_maturity": ("missing_as_error", True),
+    "erased_after_maturity": ("observed", False),
+    "erased_before_rescore": ("missing_as_error", True),
 }
 EXPECTED_REFUSED: dict[str, str] = {
     "units/sealed_record_of_another_case": "unit_case_mismatch",
@@ -99,6 +116,15 @@ EXPECTED_REFUSED: dict[str, str] = {
     "stop/too_many_lost_draws": "too_many_lost_draws",
     "stop/too_many_unclassifiable": "too_many_unclassifiable",
     "stop/not_mature_yet": "not_crossed",
+    "units/rescore_unbound": "rescore_unbound",
+    "units/unsealed_draw_not_selected": "draw_mismatch",
+    "units/decided_while_paused": "decided_while_paused",
+    "stop/tail_monitor_tripped": "tail_monitor_tripped",
+    "stop/max_window_exceeded": "not_crossed",
+    "stop/pause_budget_exceeded": "pause_budget_exceeded",
+    "stop/fidelity_mismatch": "rescore_fidelity",
+    "stop/too_many_duplicates": "too_many_duplicates",
+    "stop/too_many_pre_known": "too_many_pre_known",
 }
 
 
@@ -109,17 +135,32 @@ def test_named_scenarios_have_their_outcome() -> None:
         assert (u[0]["resolution"], u[0]["error"]) == (resolution, error), name
     for name, code in EXPECTED_REFUSED.items():
         assert _load(ROOT / f"{name}.json")["expect"] == {"refused": code}, name
-    for name in ("rescored_out_of_region", "above_max_amount", "below_threshold", "not_selected", "unlisted_segment"):
+    for name in (
+        "rescored_out_of_region",
+        "above_max_amount",
+        "below_threshold",
+        "not_selected",
+        "unlisted_segment",
+        "missing_amount_ineligible",
+        "duplicate_case_collapses",
+    ):
         u = _load(ROOT / "units" / f"{name}.json")["expect"]["units"]
         assert not u[0]["tested"], name
     assert _load(ROOT / "units" / "first_decided_after_close.json")["expect"] == {"units": [], "post_close": 1}
 
 
-def test_day_134_tail_leaves_the_certificate_alone() -> None:
+def test_day_134_tail_is_monitored() -> None:
     """A 120-day horizon: the stop is a mature prefix in the first weeks; the tail is reported by count and status
-    and its errors never enter the results (spec v1.6 §1.6)."""
+    and its errors never enter the results; at a cutoff before the late tail matured only its early, error-free part
+    is resolved, and once it has matured the tail monitor refuses issuance (spec v1.6 §1.3, §1.6)."""
     e = _load(ROOT / "stop" / "day_134.json")["expect"]
-    assert e["results"][0]["errors"] == 0
+    # the unsealed draw and the lost draw are the only errors, each an unsealed unit of the class
+    assert e["results"][0]["errors"] == 2 and e["results"][0]["unsealed"] == 2
+    tail = e["reconciliation"]["tail"]
+    assert tail["resolved"] > 0 and tail["errors"] == 0
+    assert _load(ROOT / "stop" / "tail_monitor_tripped.json")["expect"] == {"refused": "tail_monitor_tripped"}
+    quiet = _load(ROOT / "stop" / "tail_monitor_quiet.json")["expect"]["reconciliation"]["tail"]
+    assert quiet["errors"] == 1 and quiet["resolved"] > tail["resolved"]
     tail_units = [u for u in e["units"] if u["in_tail"]]
     assert sum(1 for u in tail_units if u["selected"]) == e["reconciliation"]["tail"]["selected"] > 100
     assert any(u["error"] for u in tail_units if u["tested"])
@@ -138,10 +179,39 @@ def test_counting_vectors_are_current() -> None:
 
 
 def test_unclassifiable_counts_in_every_class() -> None:
-    """With K classes the results' n sum to tested + (K - 1) * unclassifiable (spec v1.6 §1.1, §2.7)."""
+    """With K classes the results' n sum to tested + (K - 1) * (unclassifiable + lost) (spec v1.6 §1.1, §2.7)."""
     e = _load(ROOT / "stop" / "segment_classes_with_unclassifiable.json")["expect"]
     k = len(e["results"])
     u = e["reconciliation"]["unclassifiable"]
     assert k == 2 and u == 1
     assert sum(r["n"] for r in e["results"]) == e["record_range"]["tested"] + (k - 1) * u
     assert all(r["errors"] >= u for r in e["results"])
+
+
+def test_stop_at_seven_day_span_by_hand() -> None:
+    """Hand derivation (spec v1.6 §1.6): hourly zero-error units cross at 90 (DECISIONS V16-3), so the stop is fixed by
+    the seven-day span: the unit at exactly 168 hours, the 169th."""
+    assert not dc.crossed(89, 0, 0.05, 0.05) and dc.crossed(90, 0, 0.05, 0.05)
+    e = _load(ROOT / "stop" / "stop_at_seven_day_span.json")["expect"]
+    assert e["window"] == {"start": "2026-09-01T00:00:00Z", "end": "2026-09-08T00:00:00Z"}
+    assert e["results"][0]["n"] == 169 and e["results"][0]["errors"] == 0
+
+
+def test_statistics_review_counts() -> None:
+    """Each count the statistics review added appears in its vector (spec v1.6 §2.5, §2.6)."""
+    stop = ROOT / "stop"
+    assert _load(stop / "pause_within_budget.json")["expect"]["reconciliation"]["pauses"] == {
+        "count": 1,
+        "seconds": 1080,
+    }
+    assert _load(stop / "fidelity_checked.json")["expect"]["reconciliation"]["fidelity_checked"] == 2
+    assert _load(stop / "rescored_untested_counted.json")["expect"]["reconciliation"]["rescored_untested"] == 1
+    units = _load(ROOT / "units" / "unsealed_draws.json")["expect"]["units"]
+    assert [(u["first"], u["tested"], u["resolution"], u["unclassifiable"]) for u in units] == [
+        (None, True, "not_executed", False),
+        (None, True, "not_executed", True),
+    ]
+    dup = _load(ROOT / "units" / "duplicate_case_collapses.json")["expect"]["units"]
+    assert len(dup) == 1 and len(dup[0]["duplicates"]) == 1 and not dup[0]["selected"]
+    m = _load(ROOT / "units" / "mature_at_cutoff.json")["expect"]["units"]
+    assert [u["mature"] for u in m] == [True, False]

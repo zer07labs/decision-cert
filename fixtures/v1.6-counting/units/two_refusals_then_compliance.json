@@ -9,9 +9,12 @@
   "rate_bp": 2000,
   "unit_source": "decision_id",
   "resolution_window_hours": 24,
+  "sealed_at": "2026-08-31T00:00:00Z",
   "label_horizon_days": 30,
-  "no_news_label": null,
+  "adjudication_days": 0,
+  "no_news_rule": null,
   "model_verification": "recompute",
+  "release": "sha256:c9d67c6a44ef8074339130295f2bc327d14d3aaef0fa3d90298f89e4869fe6d1",
   "options": [
    "approve",
    "decline"
@@ -30,14 +33,27 @@
   },
   "limits": {
    "unclassifiable": 3,
-   "lost_draws": 0
+   "lost_draws": 0,
+   "duplicates": 3,
+   "pre_known": 3,
+   "erased": 3
   },
   "alpha": 0.05,
   "delta": 0.05,
   "min_weekly_cycles": 1,
+  "max_window_days": 3650,
+  "tail_level": 0.01,
+  "pause_budget": {
+   "count": 2,
+   "seconds": 86400
+  },
+  "pauses": [],
+  "fidelity_sample": 0,
+  "fidelity": [],
+  "excluded_units": [],
   "cutoff": "2027-10-06T00:00:00Z",
   "enrollment_close": "2026-10-31T00:00:00Z",
-  "draws": [],
+  "draw_records": [],
   "lost_draws": 0
  },
  "records": [
@@ -56,7 +72,8 @@
    ],
    "rescore": null,
    "confirmed_at": null,
-   "outcome": null,
+   "outcomes": [],
+   "adjudication": null,
    "case_digest": "sha256:7fe083e0b2f0ed0c0ce8aceb850ead491f7bd71f7440780f67df3db6dc0dcd65",
    "amount": 1200
   },
@@ -75,7 +92,8 @@
    ],
    "rescore": null,
    "confirmed_at": null,
-   "outcome": null,
+   "outcomes": [],
+   "adjudication": null,
    "case_digest": "sha256:7fe083e0b2f0ed0c0ce8aceb850ead491f7bd71f7440780f67df3db6dc0dcd65",
    "amount": 1200
   },
@@ -94,11 +112,16 @@
    ],
    "rescore": null,
    "confirmed_at": "2026-09-01T05:00:00Z",
-   "outcome": {
-    "label": "approve",
-    "at": "2026-09-06T04:00:00Z",
-    "basis": "action_conditional"
-   },
+   "outcomes": [
+    {
+     "label": "approve",
+     "at": "2026-09-06T04:00:00Z",
+     "source": "feed",
+     "settled": true,
+     "basis": "action_conditional"
+    }
+   ],
+   "adjudication": null,
    "case_digest": "sha256:7fe083e0b2f0ed0c0ce8aceb850ead491f7bd71f7440780f67df3db6dc0dcd65",
    "amount": 1200
   }
@@ -108,12 +131,18 @@
    {
     "unit": "dec:bank-a:loan-intake:000035",
     "first": "decision-api:sha256:82f3e9c695dc6b8d1b11818d5701919e286de8d47f7c3eb3100c485f79e57828",
+    "time": "2026-09-01T01:00:00Z",
+    "duplicates": [],
     "selected": true,
     "tested": true,
     "class": null,
     "unclassifiable": false,
     "rescored": false,
     "resolution": "observed",
+    "contested": false,
+    "pre_known": false,
+    "erased": false,
+    "mature": true,
     "error": false,
     "executing": "decision-api:sha256:e49d63b2a8a78f048bafc4b4590029603a5a4165ee8bf98af15d62f24cd83479",
     "in_tail": false

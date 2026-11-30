@@ -1,0 +1,114 @@
+{
+ "name": "erased_before_maturity",
+ "rule": "a tested unit erased before it matured: an erased error",
+ "attempt": {
+  "basis": "exploration",
+  "experiment_id": "exp-01JD7Q2M8V00000000000000C1",
+  "salt": "b8590f01ed09679a26daf7f4f5e6911ce5998f155f0b67ab792672f4ae7f3b37",
+  "salt_commitment": "sha256:6c85eb7c6c4d6ea62106bc4dd5be8ac5bf09fb218ab0970dba51ec29d3898038",
+  "rate_bp": 2000,
+  "unit_source": "decision_id",
+  "resolution_window_hours": 24,
+  "sealed_at": "2026-08-31T00:00:00Z",
+  "label_horizon_days": 30,
+  "adjudication_days": 0,
+  "no_news_rule": null,
+  "model_verification": "recompute",
+  "release": "sha256:c9d67c6a44ef8074339130295f2bc327d14d3aaef0fa3d90298f89e4869fe6d1",
+  "options": [
+   "approve",
+   "decline"
+  ],
+  "automate_options": [
+   "approve"
+  ],
+  "abstain_below": 0.9,
+  "classes": {
+   "by": "none",
+   "field": null,
+   "values": []
+  },
+  "eligibility": {
+   "max_amount": 5000
+  },
+  "limits": {
+   "unclassifiable": 3,
+   "lost_draws": 0,
+   "duplicates": 3,
+   "pre_known": 3,
+   "erased": 3
+  },
+  "alpha": 0.05,
+  "delta": 0.05,
+  "min_weekly_cycles": 1,
+  "max_window_days": 3650,
+  "tail_level": 0.01,
+  "pause_budget": {
+   "count": 2,
+   "seconds": 86400
+  },
+  "pauses": [],
+  "fidelity_sample": 0,
+  "fidelity": [],
+  "excluded_units": [],
+  "cutoff": "2027-10-06T00:00:00Z",
+  "enrollment_close": "2026-10-31T00:00:00Z",
+  "draw_records": [],
+  "lost_draws": 0
+ },
+ "records": [
+  {
+   "record": "decision-api:sha256:8b5cc4df7eec7d32a7814eca4af047ae33b2d52342667715682e19c25b0b9faa",
+   "decision_id": "dec:bank-a:loan-intake:r000114",
+   "decided_at": "2026-09-01T01:00:00Z",
+   "unit_digest": null,
+   "unit_ref": null,
+   "status": "answered",
+   "explore": true,
+   "action": "approve",
+   "scores": [
+    0.97,
+    0.03
+   ],
+   "rescore": null,
+   "confirmed_at": "2026-09-01T02:00:00Z",
+   "outcomes": [
+    {
+     "label": "approve",
+     "at": "2026-09-06T01:00:00Z",
+     "source": "feed",
+     "settled": true,
+     "basis": "action_conditional"
+    }
+   ],
+   "adjudication": null,
+   "case_digest": "sha256:0d71b63ed68bb28f530a197da41ff06eacf01075e4779306ac9e236dda30c324",
+   "amount": 1200,
+   "erased_at": "2026-09-11T00:00:00Z"
+  }
+ ],
+ "expect": {
+  "units": [
+   {
+    "unit": "dec:bank-a:loan-intake:r000114",
+    "first": "decision-api:sha256:8b5cc4df7eec7d32a7814eca4af047ae33b2d52342667715682e19c25b0b9faa",
+    "time": "2026-09-01T01:00:00Z",
+    "duplicates": [],
+    "selected": true,
+    "tested": true,
+    "class": null,
+    "unclassifiable": false,
+    "rescored": false,
+    "resolution": "missing_as_error",
+    "contested": false,
+    "pre_known": false,
+    "erased": true,
+    "mature": true,
+    "error": true,
+    "executing": "decision-api:sha256:8b5cc4df7eec7d32a7814eca4af047ae33b2d52342667715682e19c25b0b9faa",
+    "in_tail": false
+   }
+  ],
+  "post_close": 0
+ }
+}
