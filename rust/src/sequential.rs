@@ -87,6 +87,8 @@ pub struct Exploration {
     pub bucket_version: String,
     pub unit: String,
     pub unit_source: String,
+    #[serde(deserialize_with = "nullable")]
+    pub unit_key_id: Option<String>,
     pub salt_commitment: String,
     #[serde(deserialize_with = "nullable")]
     pub salt: Option<String>,
@@ -610,12 +612,14 @@ pub(crate) fn check(c: &Certificate) -> Result<(), CertError> {
                     && ex.bucket_version == "bp2"
                     && ex.unit == "decision"
                     && matches!(ex.unit_source.as_str(), "decision_id" | "business_event_id")
+                    && ex.unit_key_id.is_none() == (ex.unit_source == "decision_id")
+                    && ex.unit_key_id.as_deref().is_none_or(tenant_ok)
                     && crate::sha256_ok(&ex.salt_commitment)
             }
             _ => false,
         };
         if !ex_ok {
-            return bad("under exploration: exploration (experiment_id, bucket_version bp2, unit decision, unit_source decision_id or business_event_id, salt_commitment), resolution_window_hours from 1 to 24 times label_horizon_days, and exploration_rate a whole number of basis points");
+            return bad("under exploration: exploration (experiment_id, bucket_version bp2, unit decision, unit_source decision_id with unit_key_id null or business_event_id with unit_key_id a reference, salt_commitment), resolution_window_hours from 1 to 24 times label_horizon_days, and exploration_rate a whole number of basis points");
         }
         let ex = p.exploration.as_ref().expect("checked above");
         let Some(salt) = ex.salt.as_deref().filter(|s| hex64(s)) else {

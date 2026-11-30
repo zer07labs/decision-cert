@@ -54,6 +54,8 @@
   "fidelity_sample": 0,
   "fidelity": [],
   "excluded_units": [],
+  "unit_key_id": null,
+  "ledger_key_id": null,
   "cutoff": "2027-10-06T00:00:00Z",
   "enrollment_close": "2026-10-31T00:00:00Z",
   "draw_records": [],

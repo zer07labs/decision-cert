@@ -80,6 +80,7 @@ EXPECTED_UNITS: dict[str, tuple[str, bool]] = {
     "compliant_unconfirmed": ("not_executed", True),
     "two_refusals_then_compliance": ("observed", False),
     "business_event_retry": ("observed", False),
+    "business_event_ledger_same_key": ("observed", True),
     "open_across_enrollment_close": ("observed", False),
     "interim_executed_then_model": ("not_executed", True),
     "explore_prepared_then_commit": ("observed", False),
@@ -109,6 +110,8 @@ EXPECTED_UNITS: dict[str, tuple[str, bool]] = {
     "erased_before_rescore": ("missing_as_error", True),
 }
 EXPECTED_REFUSED: dict[str, str] = {
+    "units/business_event_ledger_other_key": "ledger_key_mismatch",
+    "units/business_event_no_unit_key_id": "unit_key_missing",
     "units/sealed_record_of_another_case": "unit_case_mismatch",
     "units/no_retained_case": "case_not_retained",
     "units/draw_mismatch": "draw_mismatch",
@@ -217,3 +220,17 @@ def test_statistics_review_counts() -> None:
     assert len(dup) == 1 and len(dup[0]["duplicates"]) == 1 and not dup[0]["selected"]
     m = _load(ROOT / "units" / "mature_at_cutoff.json")["expect"]["units"]
     assert [u["mature"] for u in m] == [True, False]
+
+
+def test_business_event_unit_digest_by_hand() -> None:
+    """The business-event unit digest of spec v1.6 §1.1, recomputed here from its byte layout."""
+    import hashlib
+    import hmac
+
+    key = hashlib.sha256(b"decision-cert v1.6 counting vector unit key").digest()
+    records = _load(ROOT / "units" / "business_event_retry.json")["records"]
+    digests = {r["unit_digest"] for r in records}
+    assert len(digests) == 1
+    ids = [f"PAY-{n}" for n in range(77410, 77510)]
+    want = {hmac.new(key, b"decision-cert.unit.v1\nbank-a\n" + i.encode(), hashlib.sha256).hexdigest() for i in ids}
+    assert digests <= want

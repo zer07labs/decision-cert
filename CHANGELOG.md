@@ -30,8 +30,12 @@ before the freeze. v1 to v1.5 are unchanged, and so are their fixtures and verdi
   pause_budget, tail_level}`, `limits.{duplicates, pre_known, erased}`, `no_news_rule.observable_options`,
   `results[].unsealed`, `labels.{contested, adjudicated}`, `reconciliation.{duplicates, pre_known, erased,
   rescored_untested, fidelity_checked, pauses}`, `tail.{resolved, errors}`; a thirteenth `data_hash` row entry.
-  `tail_trips` is exported from both packages. `fixtures/v1.6/` is now 144 documents and 864 mutations; the counting
+  `tail_trips` is exported from both packages. `fixtures/v1.6/` is now 146 documents; the counting
   vectors cover each new rule and its boundaries, and an independent second counter reproduces them.
+- **Per-tenant unit key** (owner, 2026-11-30): the business-event unit digest is HMAC-SHA-256 under the tenant's
+  unit key over `"decision-cert.unit.v1"` ‖ LF ‖ tenant ‖ LF ‖ business event id, named by the new
+  `exploration.unit_key_id` (null under `decision_id` units), replacing the draft's per-subject key. An issuer refuses
+  an attempt with no unit key id or with an exclusion ledger keyed under another key id.
 
 ## 0.9.1 — unreleased (tag `v0.9.1` on the merge commit)
 

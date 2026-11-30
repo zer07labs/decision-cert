@@ -88,10 +88,15 @@ its findings are folded in.
   - `exploration`: the units of the exploration slice, drawn at random at the pre-registered `exploration_rate` by the
     decision service (§1.7). The tested item is the **unit**, not the record:
     - A unit is the **assignment unit** the draw is computed for. With `unit_source` `business_event_id`, it is the
-      business event: the lowercase hex HMAC-SHA-256 of the tenant's business event id under the data subject's key (the
-      record's unit digest; the key is the one destroyed on the subject's erasure, so the digest is not linkable to
-      the subject once it is gone; a verifier treats the digest as opaque), so the
-      retries of one payment or dispute share one draw. With `unit_source` `decision_id`, it is the decision id of the
+      business event, identified by the record's **unit digest**, so the retries of one payment or dispute share one
+      draw. The unit digest is the lowercase hex of HMAC-SHA-256(*K*, `"decision-cert.unit.v1"` ‖ `0x0A` ‖ `tenant` ‖
+      `0x0A` ‖ *business event id*), where `tenant` is the certificate's tenant and the business event id the
+      tenant's id for the event, both as UTF-8, and *K* is the tenant's **unit key**: 32 bytes, one per tenant, named
+      by its key id (`exploration.unit_key_id`, §2.3). The decision service holds *K*; it is never disclosed, and,
+      unlike the salt, never revealed, so the digest cannot be recomputed from a business event id without it. Every
+      unit of an attempt, and every unit in the exclusion ledger the attempt is checked against, is keyed under the
+      attempt's `unit_key_id`; a tenant's unit key is not rotated while an attempt or the ledger depends on it, and an
+      issuer refuses an attempt whose ledger was keyed under another key id. A verifier treats the digest as opaque. With `unit_source` `decision_id`, it is the decision id of the
       unit's first record; each later record of the unit carries that id as its unit reference. Every record of a unit
       shares the unit's draw. A unit's **first record** is its earliest decided record.
     - **One case, one unit.** Units are deduplicated by case: when two units of the attempt have the same case digest,
@@ -191,9 +196,11 @@ its findings are folded in.
   pre-known units are counted (§2.6) and the attempt is refused when they exceed the pre-registered limit. **(review)**
 - **Erasure.** Erasure (a data subject's) never removes a unit from the count; it may itself depend on the outcome. A
   per-unit **tombstone** survives it: the unit, its draw, class, tested flag, resolution and error bit, and the
-  record's `data_hash` row (§2.1), with no case bytes. The unit digest is keyed under the subject's key and the key is
-  destroyed with the subject's data, so the tombstone is not linkable to the subject. A tested unit erased after it
-  matured (§1.6) keeps its resolution. One erased before it matured is an **error**, resolved `missing_as_error`
+  record's `data_hash` row (§2.1), with no case bytes. The unit digest in it is keyed under the tenant's unit key
+  (above), which is never disclosed, so once the business event id is erased everywhere the tombstone can be linked
+  to the subject only by someone holding both that key and a surviving copy of the id. No key is destroyed on an
+  erasure: the tombstone's unlinkability rests on this rule (no case bytes, a keyed digest), which is subject to
+  counsel. A tested unit erased after it matured (§1.6) keeps its resolution. One erased before it matured is an **error**, resolved `missing_as_error`
   (its label is not relied on); one whose case was erased before it could be re-scored is **unclassifiable**, and
   charged the same way. Erased units charged so are counted (§2.6), and the attempt is refused
   when they exceed the pre-registered limit. **(review)**
@@ -504,7 +511,7 @@ the map) are the pre-registered ones by §2.1 and are not repeated here.
 | `classes` | object | `{by, field, values}` (§1.5). `field` is the segment field for `segment`, else null. |
 | `basis` | `"exploration"` \| `"ground_truth"` | §1.1. |
 | `exploration_rate` | number | The share of units drawn into the exploration slice. Under `exploration`, a whole number of basis points: `exploration_rate` = *r* ÷ 10000 (one IEEE-754 division) for a whole *r* from 1 to 9999. Under `ground_truth`, in [0, 1). |
-| `exploration` | object \| null | §1.7: `{experiment_id, bucket_version, unit, unit_source, salt_commitment, salt}`. Not null exactly under `exploration`. `experiment_id` a reference string; `bucket_version` `"bp2"`; `unit` `"decision"`; `unit_source` `"decision_id"` \| `"business_event_id"`; `salt_commitment` a digest; `salt` the revealed salt, 64 lowercase hex, or null (a certificate verifier refuses a null salt: an exploration certificate always carries the reveal). |
+| `exploration` | object \| null | §1.7: `{experiment_id, bucket_version, unit, unit_source, unit_key_id, salt_commitment, salt}`. Not null exactly under `exploration`. `experiment_id` a reference string; `bucket_version` `"bp2"`; `unit` `"decision"`; `unit_source` `"decision_id"` \| `"business_event_id"`; `unit_key_id` the key id of the tenant's unit key the unit digests are keyed under (§1.1), a reference string under `business_event_id` and null under `decision_id`; `salt_commitment` a digest; `salt` the revealed salt, 64 lowercase hex, or null (a certificate verifier refuses a null salt: an exploration certificate always carries the reveal). |
 | `resolution_window_hours` | integer \| null | `W` (§1.1), 1 to 87600 hours and at most the label horizon; not null exactly under `exploration`. |
 | `model_verification` | `"recompute"` \| `"receipt"` | Whether the pre-registered model release reproduces its scores (§1.1, re-scoring). |
 | `eligibility` | array | The names of the eligibility restrictions (§1.1), reference strings, distinct and sorted bytewise; empty when there is none. |
@@ -573,7 +580,8 @@ As v1.5 (§2: tenant and signer, and every v1.4 check, with the automated block 
   `max_window_days` ≥ 7 · `min_weekly_cycles`; `fidelity_sample` ≥ 1 under `recompute` and 0 under `receipt`;
   `tail_level` in (0, 1).
 - **Exploration.** Under `exploration`: `exploration` not null; `exploration_rate` a whole number of basis points
-  (§2.3); `resolution_window_hours` not null and at most 24 · `label_horizon_days`; `salt` not null; and
+  (§2.3); `resolution_window_hours` not null and at most 24 · `label_horizon_days`; `unit_key_id` null under
+  `decision_id` units and a reference string under `business_event_id` units (§1.1); `salt` not null; and
   `salt_commitment` = `sha256:` + hex SHA-256(`"seam.gate.explore.v1"` ‖ `0x0A` ‖ *salt*) (§1.7). Under
   `ground_truth`: `exploration` and `resolution_window_hours` null.
 - `results`: one entry per class, in order, each `value` the class's (null for `none`); 0 ≤ `errors` ≤ `n` ≤ 10⁹;
@@ -746,6 +754,8 @@ The owner accepted these choices on 2026-11-29; each has a recorded reason in [`
 6. On the statistics review (2026-11-30): a tripped tail monitor refuses issuance; a non-personal per-unit tombstone
    survives erasure (subject to counsel); duplicate cases collapse to the earliest unit, with a refusal limit; the
    pause budget is pre-registered per attempt under an owner-set ceiling.
+7. The business-event unit digest is keyed under a per-tenant unit key named by `exploration.unit_key_id` (owner,
+   2026-11-30), not under a per-subject key: no key is destroyed on erasure.
 
 Before the freeze:
 

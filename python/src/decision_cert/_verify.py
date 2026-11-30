@@ -318,6 +318,7 @@ _sequential_block = _struct(
                             "bucket_version": _string,
                             "unit": _string,
                             "unit_source": _string,
+                            "unit_key_id": _nullable(_string),
                             "salt_commitment": _string,
                             "salt": _nullable(_string),
                         },

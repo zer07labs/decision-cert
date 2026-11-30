@@ -778,6 +778,7 @@ def first_crossing(errors: int, alpha: float, delta_c: float) -> int:
 
 V16_SALT = hashlib.sha256(b"decision-cert v1.6 fixture exploration salt").hexdigest()  # a TEST salt
 V16_EXPERIMENT = "exp-01JD7Q2M8V0000000000000001"
+V16_UNIT_KEY_ID = "unit-key-2026-11"
 V16_W = 24  # the resolution window, hours
 STATUS_ZERO = dict.fromkeys(dc.STATUSES, 0)
 
@@ -887,6 +888,7 @@ def v16_base(
                 "bucket_version": "bp2",
                 "unit": "decision",
                 "unit_source": unit_source,
+                "unit_key_id": V16_UNIT_KEY_ID if unit_source == "business_event_id" else None,
                 "salt_commitment": dc.salt_commitment(V16_SALT),
                 "salt": V16_SALT,
             }
@@ -1181,6 +1183,12 @@ def v16_fixtures() -> dict[str, dict[str, Any]]:
     edit("invalid_bucket_version", explore_msg, lambda c: exp(c).update(bucket_version="bp1"))
     edit("invalid_unit_subject", explore_msg, lambda c: exp(c).update(unit="subject"))
     edit("invalid_unit_source", explore_msg, lambda c: exp(c).update(unit_source="subject_id"))
+    edit("invalid_unit_key_id_under_decision_id", explore_msg, lambda c: exp(c).update(unit_key_id="unit-key-1"))
+    edit(
+        "invalid_unit_key_id_missing",
+        explore_msg,
+        lambda c: exp(c).update(unit_source="business_event_id", unit_key_id=None),
+    )
     edit("invalid_experiment_id_charset", explore_msg, lambda c: exp(c).update(experiment_id="exp 1"))
     edit("invalid_resolution_window_null", explore_msg, lambda c: pre(c).update(resolution_window_hours=None))
     edit(

@@ -54,6 +54,8 @@
    "dec:bank-a:loan-intake:s000008",
    "dec:bank-a:loan-intake:s000017"
   ],
+  "unit_key_id": null,
+  "ledger_key_id": null,
   "cutoff": "2027-01-14T00:00:00Z",
   "enrollment_close": "2027-01-13T00:00:00Z",
   "draw_records": [

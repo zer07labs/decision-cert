@@ -302,11 +302,14 @@ def check(c: Mapping[str, Any]) -> str | None:
             or ex["bucket_version"] != "bp2"
             or ex["unit"] != "decision"
             or ex["unit_source"] not in ("decision_id", "business_event_id")
+            or (ex["unit_key_id"] is None) != (ex["unit_source"] == "decision_id")
+            or (ex["unit_key_id"] is not None and not _tenant_ok(ex["unit_key_id"]))
             or not _sha256_ok(ex["salt_commitment"])
         ):
             return (
                 "under exploration: exploration (experiment_id, bucket_version bp2, unit decision, unit_source "
-                "decision_id or business_event_id, salt_commitment), resolution_window_hours from 1 to 24 times "
+                "decision_id with unit_key_id null or business_event_id with unit_key_id a reference, "
+                "salt_commitment), resolution_window_hours from 1 to 24 times "
                 "label_horizon_days, and exploration_rate a whole number of basis points"
             )
         salt = ex["salt"]

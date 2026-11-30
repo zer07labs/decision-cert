@@ -142,13 +142,19 @@ entries record what changed and why.
   sealed case digest and the pre-registered release digest, a `recompute` release is checked bit for bit on a
   pre-registered `fidelity_sample`, and selected units a re-score moved out of the automated region are counted
   (`rescored_untested`).
-- **V16-31 (owner, subject to counsel). Erasure leaves a tombstone.** A per-unit row with no case bytes (unit digest
-  keyed under the subject's key, destroyed with the data; draw, class, tested flag, resolution, error bit) survives
-  erasure, and `data_hash` stays recomputable from the rows (a thirteenth row entry, `erased`). So that the
-  tombstone is unlinkable, the business-event unit digest is itself keyed (HMAC-SHA-256 under the subject's key) at
-  its definition: the draw, the row and the tombstone all carry the same keyed digest, and verifiers treat it as
-  opaque. A unit erased before it
-  matured is an error; erased units are counted and limited.
+- **V16-31 (owner, subject to counsel). Erasure leaves a tombstone.** A per-unit row with no case bytes (keyed unit
+  digest, draw, class, tested flag, resolution, error bit) survives erasure, and `data_hash` stays recomputable from
+  the rows (a thirteenth row entry, `erased`). A unit erased before it matured is an error; erased units are counted
+  and limited.
+- **V16-33 (owner, 2026-11-30). The unit digest is keyed per tenant, with a key id.** The business-event unit digest
+  is HMAC-SHA-256 under the tenant's unit key over `"decision-cert.unit.v1"` ‖ LF ‖ tenant ‖ LF ‖ business event id,
+  and the certificate names the key in `exploration.unit_key_id` (null under `decision_id` units). This replaces the
+  draft's per-subject key, which would have put a per-subject key store on the decision path; the key follows the
+  pattern of the platform's per-tenant subject commitments. A per-attempt key was rejected because the exclusion
+  ledger must match a unit across attempts, so the key is not rotated while the ledger depends on it. No key is
+  destroyed on erasure: the tombstone is linkable only by a holder of the never-disclosed tenant key and the erased
+  business event id, and its sufficiency rests on the tombstone rule, which counsel reviews. Verifiers treat the
+  digest as opaque, so the draw, the counting rules and the vectors do not change.
 - **V16-32. A second implementation of the counting rules.** The vectors came from one counter, so a misreading in it
   would be fixed into them. `python/tests/independent_counter.py` was written from the spec text alone and must
   reproduce every vector; the seven-day stop is also derived by hand.

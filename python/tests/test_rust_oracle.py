@@ -304,6 +304,7 @@ V16_PATHS = [
     "sequential.results.0.status.explore_refused",
     "sequential.preregistration.exploration",
     "sequential.preregistration.exploration.salt",
+    "sequential.preregistration.exploration.unit_key_id",
     "sequential.preregistration.exploration.salt_commitment",
     "sequential.preregistration.exploration.unit_source",
     "sequential.preregistration.exploration.experiment_id",

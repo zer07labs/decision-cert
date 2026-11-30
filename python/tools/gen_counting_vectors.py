@@ -18,6 +18,7 @@ import argparse
 import copy
 import datetime as dt
 import hashlib
+import hmac
 import json
 import sys
 from pathlib import Path
@@ -33,6 +34,17 @@ T0 = dt.datetime(2026, 9, 1, tzinfo=dt.UTC)
 OPTIONS = ["approve", "decline"]
 GOOD = [0.97, 0.03]  # the model answers approve, confidently
 LOW = [0.6, 0.4]  # below abstain_below: not automated
+UNIT_KEY = hashlib.sha256(b"decision-cert v1.6 counting vector unit key").digest()  # a TEST tenant unit key
+UNIT_KEY_ID = "unit-key-test-1"
+TENANT = "bank-a"
+
+
+def unit_digest(event_id: str, key: bytes = UNIT_KEY) -> str:
+    """The business-event unit digest of spec v1.6 §1.1, under the TEST tenant unit key."""
+    msg = b"decision-cert.unit.v1\n" + TENANT.encode() + b"\n" + event_id.encode()
+    return hmac.new(key, msg, hashlib.sha256).hexdigest()
+
+
 RELEASE = "sha256:" + hashlib.sha256(b"decision-cert v1.6 counting vector release").hexdigest()
 
 # The bp2 bucket golden vectors' inputs and outputs (an independent implementation of the same formula): the salt
@@ -91,6 +103,8 @@ def attempt(**over: Any) -> dict[str, Any]:
         "fidelity_sample": 0,
         "fidelity": [],
         "excluded_units": [],
+        "unit_key_id": None,
+        "ledger_key_id": None,
         "cutoff": ts(24 * 400),
         "enrollment_close": ts(24 * 60),
         "draw_records": [],
@@ -247,11 +261,12 @@ def units_vectors() -> dict[str, dict[str, Any]]:
         "a sealed record whose case differs from its unit's: the attempt is refused",
         [rec(u, "r1", 1, "explore_refused", action=None, confirmed=None, label=None), other],
     )
-    be = hashlib.sha256(b"bank-a:payment:PAY-77410").hexdigest()
-    be_units = attempt(unit_source="business_event_id")
+    event = 77410
+    while explore_bucket(SALT, EXPERIMENT, unit_digest(f"PAY-{event}")) >= 2000:
+        event += 1
+    be = unit_digest(f"PAY-{event}")
+    be_units = attempt(unit_source="business_event_id", unit_key_id=UNIT_KEY_ID)
     be_case = "sha256:" + hashlib.sha256(b"PAY-77410 case").hexdigest()
-    while explore_bucket(SALT, EXPERIMENT, be) >= 2000:
-        be = hashlib.sha256(be.encode()).hexdigest()
     retry = [
         rec(
             "dec:bank-a:loan-intake:be-1",
@@ -267,6 +282,31 @@ def units_vectors() -> dict[str, dict[str, Any]]:
         rec("dec:bank-a:loan-intake:be-2", "b2", 2, unit_digest=be, case_digest=be_case),
     ]
     vec("business_event_retry", "a business event retried across decision ids: one unit, tested once", retry, be_units)
+    vec(
+        "business_event_ledger_same_key",
+        "a business event in an exclusion ledger keyed under the attempt's unit key: a pre-known error",
+        retry,
+        attempt(
+            unit_source="business_event_id", unit_key_id=UNIT_KEY_ID, ledger_key_id=UNIT_KEY_ID, excluded_units=[be]
+        ),
+    )
+    vec(
+        "business_event_ledger_other_key",
+        "an exclusion ledger keyed under another unit key cannot match the attempt's units: refused",
+        retry,
+        attempt(
+            unit_source="business_event_id",
+            unit_key_id=UNIT_KEY_ID,
+            ledger_key_id="unit-key-test-0",
+            excluded_units=[unit_digest(f"PAY-{event}", hashlib.sha256(b"an older unit key").digest())],
+        ),
+    )
+    vec(
+        "business_event_no_unit_key_id",
+        "business_event_id units with no unit key id: refused",
+        retry,
+        attempt(unit_source="business_event_id"),
+    )
     u = next(sel)
     vec(
         "interim_executed_then_model",

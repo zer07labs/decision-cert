@@ -598,6 +598,7 @@
                     "bucket_version",
                     "unit",
                     "unit_source",
+                    "unit_key_id",
                     "salt_commitment",
                     "salt"
                   ],
@@ -616,6 +617,17 @@
                       "enum": [
                         "decision_id",
                         "business_event_id"
+                      ]
+                    },
+                    "unit_key_id": {
+                      "oneOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     },
                     "salt_commitment": {

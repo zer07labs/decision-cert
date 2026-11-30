@@ -168,6 +168,12 @@ class _Counter:
         for name in a["eligibility"]:
             if name != "max_amount":
                 raise Refused("eligibility_unknown")
+        if self.exploration and a["unit_source"] == "business_event_id":
+            # §1.1: the unit digests are keyed under the attempt's unit key; the ledger must be keyed under the same
+            if not a.get("unit_key_id"):
+                raise Refused("unit_key_missing")
+            if a.get("excluded_units") and a.get("ledger_key_id") != a["unit_key_id"]:
+                raise Refused("ledger_key_mismatch")
         ids = {r["decision_id"] for r in self.records}
         for r in self.records:
             if r["status"] not in STATUSES:

@@ -21,6 +21,8 @@ An attempt is a mapping (all times `YYYY-MM-DDTHH:MM:SSZ`):
     pause_budget       {count, seconds}; pauses: [{start, end}] the paused intervals
     fidelity_sample    the scored records re-scored for the fidelity check; fidelity: [{record, scores}] the re-scores
     excluded_units     the exclusion ledger: unit keys (or, under ground_truth, decision ids) known before the attempt
+    unit_key_id        the key id of the tenant's unit key (business_event_id units only; §1.1), else null
+    ledger_key_id      the key id the ledger's business-event units are keyed under (business_event_id units only)
     cutoff             outcomes are read up to this time
     enrollment_close   the decisions revision without the exploration block took effect
     draw_records       the decision service's records of the selected draws it answered: [{unit, at, scores,
@@ -339,6 +341,14 @@ def resolve(attempt: Mapping[str, Any], records: Sequence[Mapping[str, Any]]) ->
     close = _t(attempt["enrollment_close"])
     cutoff = _t(attempt["cutoff"])
     sealed_at = _t(attempt["sealed_at"])
+    if exploring and attempt["unit_source"] == "business_event_id":
+        key_id = attempt.get("unit_key_id")
+        if not key_id:
+            raise Refused("unit_key_missing", "business_event_id units name no unit key id (spec v1.6 §1.1)")
+        if attempt.get("excluded_units") and attempt.get("ledger_key_id") != key_id:
+            raise Refused(
+                "ledger_key_mismatch", "the exclusion ledger is keyed under another unit key (spec v1.6 §1.1)"
+            )
     for r in records:
         if r["status"] not in STATUSES:
             raise Refused("status_unknown", f"{r['record']} has status {r['status']!r}")
