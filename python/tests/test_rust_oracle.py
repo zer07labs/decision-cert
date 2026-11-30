@@ -628,8 +628,14 @@ def test_python_and_rust_agree(tmp_path: Path) -> None:
             or (r["valid"] and py["id"] != r["id"])
             or (not r["valid"] and kind(py["error"]) != kind(r["error"]))
             # v1.6: a check's message word for word (spec v1.6 §2.6 is ported line by line); reading errors
-            # (types, unknown or missing fields) are compared by kind, as for every spec
-            or (name.startswith("v16") and not r["valid"] and not _reading(r["error"]) and py["error"] != r["error"])
+            # (types, unknown or missing fields) on either side are compared by kind, as for every spec
+            or (
+                name.startswith("v16")
+                and not r["valid"]
+                and not _reading(r["error"])
+                and not _reading(py["error"])
+                and py["error"] != r["error"]
+            )
         ):
             disagree.append(f"{name}: python {py} rust {r}")
     assert not disagree, "\n".join(disagree)
