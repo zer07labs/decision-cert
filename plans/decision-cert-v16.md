@@ -144,3 +144,24 @@ covered by `data_hash`?); whether the outcome store's reference form replaces `<
 calibration candidates change `basis`/`classes`; plus the five owner points in the spec's last section.
 
 v1 to v1.5 fixtures stay byte-identical (`--check` in CI and the manifests).
+
+## RESUMED under r10 for spec work (2026-11-29)
+
+The owner lifted the halt for spec work only. The rewritten brief and the integration plan r10 §8.1 answered the open
+questions above (salt in `preregistration.exploration` with commitment and reveal; record refs stay typed, plus an
+optional `record_range.outcome_source`; candidates change neither basis nor classes; the five owner points accepted,
+with the fixed-size signed message). K0 holds: no merge, no tag, no publish; the PR stays a draft.
+
+| # | Phase | Status |
+|---|---|---|
+| R1 | Spec r10: units, statuses, re-scoring, eligibility, unclassifiable, close and tail, reconciliation, bp2 draw, fixed-size message; schema | DONE (draft; rules marked (review) await the statistics review) |
+| R2 | Python verifier and issuer signing; `explore_bucket`, `salt_commitment` | DONE |
+| R3 | Reference counter `decision_cert.issue.sequential`; counting vectors `fixtures/v1.6-counting/` | DONE |
+| R4 | `fixtures/v1.6/` regenerated (115 documents, 749 mutations); v1 to v1.5 byte-identical | DONE |
+| R5 | Rust parity (structs, checks, draw, commitment, digest signing); conformance and draw-vector tests | DONE |
+| R6 | wasm `verifySequentialDocument`, conformance over v1.6; CLI `--flow/--env` in Python, CLI tests | DONE |
+| R7 | Docs, DECISIONS V16-13 and V16-15 to V16-22, CHANGELOG 0.10.0, version bump | DONE |
+| R8 | Fresh verification pass; draft PR; report `awaiting: owner review + L0.5-stats` | see PROGRESS in the report |
+
+Before the freeze (not this unit): the statistics review of the (review) rules, the signer spike for the fixed-size
+message, and the owner's approval of the format.

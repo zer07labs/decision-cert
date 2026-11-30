@@ -33,7 +33,12 @@ Each `fixtures/*.json` file is an object:
 | `certificate_id` | `sha256:` + lowercase hex SHA-256 of the RFC 8785 bytes of the whole `certificate` |
 | `valid` | whether `certificate` verifies against `keys` |
 | `error` | for an invalid certificate, a substring of the reference verifier's error, else null |
-| `tenant` | v1.5 set only: the expected tenant the certificate is verified for |
+| `tenant` | v1.5 and v1.6 sets only: the expected tenant the certificate is verified for |
+| `flow`, `env` | v1.6 set only: the expected flow and environment (`verify_sequential`, spec v1.6 §4) |
+
+The v1.6 set ([`fixtures/v1.6/`](../fixtures/v1.6/)) belongs to a **draft** spec and changes until it is frozen; a
+verifier that supports only frozen specs rejects it with `spec is not`. Its counting vectors
+([`fixtures/v1.6-counting/`](../fixtures/v1.6-counting/)) are for issuers, not verifiers.
 
 For every file, a conforming verifier must:
 

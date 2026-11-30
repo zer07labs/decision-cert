@@ -1,0 +1,105 @@
+{
+ "name": "interim_executed_then_model",
+ "rule": "the interim answer executed, then a model-option record: an error",
+ "attempt": {
+  "basis": "exploration",
+  "experiment_id": "exp-01JD7Q2M8V00000000000000C1",
+  "salt": "b8590f01ed09679a26daf7f4f5e6911ce5998f155f0b67ab792672f4ae7f3b37",
+  "salt_commitment": "sha256:6c85eb7c6c4d6ea62106bc4dd5be8ac5bf09fb218ab0970dba51ec29d3898038",
+  "rate_bp": 2000,
+  "unit_source": "decision_id",
+  "resolution_window_hours": 24,
+  "label_horizon_days": 30,
+  "no_news_label": null,
+  "model_verification": "recompute",
+  "options": [
+   "approve",
+   "decline"
+  ],
+  "automate_options": [
+   "approve"
+  ],
+  "abstain_below": 0.9,
+  "classes": {
+   "by": "none",
+   "field": null,
+   "values": []
+  },
+  "eligibility": {
+   "max_amount": 5000
+  },
+  "limits": {
+   "unclassifiable": 3,
+   "lost_draws": 0
+  },
+  "alpha": 0.05,
+  "delta": 0.05,
+  "min_weekly_cycles": 1,
+  "cutoff": "2027-10-06T00:00:00Z",
+  "enrollment_close": "2026-10-31T00:00:00Z",
+  "draws": [],
+  "lost_draws": 0
+ },
+ "records": [
+  {
+   "record": "decision-api:sha256:4cd9b7672d7fbee8fb51fb1e049f690342035f543a8efe734b7b5ffb0c154a45",
+   "decision_id": "dec:bank-a:loan-intake:000040",
+   "decided_at": "2026-09-01T01:00:00Z",
+   "unit_digest": null,
+   "unit_ref": null,
+   "status": "explore_skipped",
+   "explore": true,
+   "action": "decline",
+   "scores": [
+    0.97,
+    0.03
+   ],
+   "rescore": null,
+   "confirmed_at": null,
+   "outcome": null,
+   "case_digest": "sha256:e1d1b2a79361dacb935923e26f49821d40d10cb9cffb2ffe7fc0021b72d0a4ff",
+   "amount": 1200
+  },
+  {
+   "record": "decision-api:sha256:420fce314175df402adbeae3cfbbb85665b72d8b9bc2346f463e32a82f64b114",
+   "decision_id": "dec:bank-a:loan-intake:000040:i2",
+   "decided_at": "2026-09-01T02:00:00Z",
+   "unit_digest": null,
+   "unit_ref": "dec:bank-a:loan-intake:000040",
+   "status": "answered",
+   "explore": true,
+   "action": "approve",
+   "scores": [
+    0.97,
+    0.03
+   ],
+   "rescore": null,
+   "confirmed_at": "2026-09-01T03:00:00Z",
+   "outcome": {
+    "label": "approve",
+    "at": "2026-09-06T02:00:00Z",
+    "basis": "action_conditional"
+   },
+   "case_digest": "sha256:e1d1b2a79361dacb935923e26f49821d40d10cb9cffb2ffe7fc0021b72d0a4ff",
+   "amount": 1200
+  }
+ ],
+ "expect": {
+  "units": [
+   {
+    "unit": "dec:bank-a:loan-intake:000040",
+    "first": "decision-api:sha256:4cd9b7672d7fbee8fb51fb1e049f690342035f543a8efe734b7b5ffb0c154a45",
+    "selected": true,
+    "tested": true,
+    "class": null,
+    "unclassifiable": false,
+    "rescored": false,
+    "resolution": "not_executed",
+    "error": true,
+    "executing": null,
+    "in_tail": false
+   }
+  ],
+  "post_close": 0
+ }
+}

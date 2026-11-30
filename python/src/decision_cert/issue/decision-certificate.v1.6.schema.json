@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/zer07labs/decision-cert/spec/decision-certificate.v1.6.schema.json",
   "title": "decision-certificate.v1.6",
-  "description": "See decision-certificate.v1.6.md. Unknown fields are rejected. A v1.6 certificate is a v1.5 certificate with fixed values for the calibration-split fields and the block `sequential`. Verifiers also check what a schema cannot express (v1.6 §2.6): every v1.5 check; results one per pre-registered class, in order, each delta equal to delta / K and every class crossing by the §1.3 recipe; the record range, label and audit sums; the horizon, cycle and expiry dates.",
+  "description": "See decision-certificate.v1.6.md. Unknown fields are rejected. A v1.6 certificate is a v1.5 certificate with fixed values for the calibration-split fields and the block `sequential`. Verifiers also check what a schema cannot express (v1.6 §2.7): every v1.5 check; results one per pre-registered class, in order, each delta equal to delta / K, each status count summing to n and every class crossing by the §1.3 recipe; the exploration salt against its commitment and the rate in whole basis points; the record range, label, reconciliation and audit sums; the horizon, resolution window, cycle and expiry dates. The signature is over the fixed-size message of §3.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -484,6 +484,7 @@
         "preregistration",
         "record_range",
         "labels",
+        "reconciliation",
         "results"
       ],
       "properties": {
@@ -509,6 +510,11 @@
             "classes",
             "basis",
             "exploration_rate",
+            "exploration",
+            "resolution_window_hours",
+            "model_verification",
+            "eligibility",
+            "limits",
             "interim_rule",
             "label_horizon_days",
             "no_news_rule",
@@ -577,6 +583,104 @@
               "minimum": 0,
               "exclusiveMaximum": 1
             },
+            "exploration": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "experiment_id",
+                    "bucket_version",
+                    "unit",
+                    "unit_source",
+                    "salt_commitment",
+                    "salt"
+                  ],
+                  "properties": {
+                    "experiment_id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+                    },
+                    "bucket_version": {
+                      "const": "bp2"
+                    },
+                    "unit": {
+                      "const": "decision"
+                    },
+                    "unit_source": {
+                      "enum": [
+                        "decision_id",
+                        "business_event_id"
+                      ]
+                    },
+                    "salt_commitment": {
+                      "type": "string",
+                      "pattern": "^sha256:[0-9a-f]{64}$"
+                    },
+                    "salt": {
+                      "oneOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "resolution_window_hours": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 87600
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "model_verification": {
+              "enum": [
+                "recompute",
+                "receipt"
+              ]
+            },
+            "eligibility": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+              }
+            },
+            "limits": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "unclassifiable",
+                "lost_draws"
+              ],
+              "properties": {
+                "unclassifiable": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "lost_draws": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
             "interim_rule": {
               "enum": [
                 "own_rule",
@@ -635,7 +739,8 @@
             "first",
             "last",
             "decided",
-            "tested"
+            "tested",
+            "outcome_source"
           ],
           "properties": {
             "cutoff": {
@@ -669,6 +774,31 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 9007199254740991
+            },
+            "outcome_source": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "table",
+                    "snapshot_id"
+                  ],
+                  "properties": {
+                    "table": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9._:/-]{1,256}$"
+                    },
+                    "snapshot_id": {
+                      "type": "string",
+                      "pattern": "^-?[0-9]{1,19}$"
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           }
         },
@@ -710,7 +840,8 @@
               "required": [
                 "observed",
                 "no_news",
-                "missing_as_error"
+                "missing_as_error",
+                "not_executed"
               ],
               "properties": {
                 "observed": {
@@ -727,6 +858,135 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 9007199254740991
+                },
+                "not_executed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            }
+          }
+        },
+        "reconciliation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "health_digest",
+            "draws",
+            "unclassifiable",
+            "tail"
+          ],
+          "properties": {
+            "health_digest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "draws": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "answered",
+                "sealed",
+                "unsealed",
+                "lost"
+              ],
+              "properties": {
+                "answered": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "sealed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "unsealed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "lost": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "unclassifiable": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "tail": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "decided",
+                "selected",
+                "status"
+              ],
+              "properties": {
+                "decided": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "selected": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "status": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "answered",
+                    "score_unavailable",
+                    "explore_skipped",
+                    "cap_exhausted",
+                    "gate_unavailable",
+                    "explore_refused",
+                    "explore_prepared"
+                  ],
+                  "properties": {
+                    "answered": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "score_unavailable": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "explore_skipped": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "cap_exhausted": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "gate_unavailable": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "explore_refused": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "explore_prepared": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  }
                 }
               }
             }
@@ -742,7 +1002,9 @@
               "value",
               "n",
               "errors",
-              "delta"
+              "delta",
+              "status",
+              "rescored"
             ],
             "properties": {
               "value": {
@@ -770,6 +1032,61 @@
                 "type": "number",
                 "exclusiveMinimum": 0,
                 "exclusiveMaximum": 1
+              },
+              "status": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "answered",
+                  "score_unavailable",
+                  "explore_skipped",
+                  "cap_exhausted",
+                  "gate_unavailable",
+                  "explore_refused",
+                  "explore_prepared"
+                ],
+                "properties": {
+                  "answered": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "score_unavailable": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "explore_skipped": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "cap_exhausted": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "gate_unavailable": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "explore_refused": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "explore_prepared": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                }
+              },
+              "rescored": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000
               }
             }
           }

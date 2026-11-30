@@ -56,9 +56,46 @@ for the owner's review in the spec's last section.
 - **V16-12. Each attempt counts only its own records.** `window.start` is not before the pre-registration was sealed,
   so re-measurement never reuses an earlier attempt's records, and the attempts' deltas compose by the union bound
   the control plane accounts.
-- **V16-13 (owner, to confirm). Pure Ed25519 over the whole signed message.** Signing stays as in v1.5; the
-  per-tenant KMS key signs as `hosted`. Whether the KMS signer accepts messages of a v1.6 certificate's size is to be
-  confirmed with the control plane's hosted-signing work; if it does not, the fix is a new signed-bytes form.
+- **V16-13 (owner, accepted 2026-11-29). Pure Ed25519 over a fixed-size message.** The signed bytes are
+  `"decision-cert/certificate.v1.6" 0x0A tenant 0x0A` and the 32 raw bytes of SHA-256(JCS(body)), at most 192 bytes.
+  A KMS Ed25519 key in RAW mode signs a bounded message, and a v1.6 body grows with its classes, so the whole body
+  could exceed it. The digest is inside the pure Ed25519 message, so no pre-hash mode (Ed25519ph) is involved, and
+  the context string keeps a v1.5 signature from verifying as v1.6. A signature over the v1.6 prefix and the whole
+  JCS is refused (fixture `invalid_signed_over_whole_document`). Whether each named signer accepts the message is
+  confirmed by the signer spike before the freeze.
 - **V16-14. Record references are typed but not tied to one service.** `first` and `last` are
   `<source>:sha256:<hex>`, which admits the decision service's audit-line reference without freezing this format to
   that service's own (separately reviewed) reference form.
+- **V16-15. The salt is revealed in the certificate, and the verifier checks it.** `preregistration.exploration`
+  carries the salt's commitment (sealed before the window) and the salt (revealed after the barrier), so anyone
+  can recompute every draw. The field is `string | null` in the schema, the shape the owner approved, but the
+  verifier refuses null under `exploration`: an exploration certificate whose draw no one can recompute is not one
+  this format issues.
+- **V16-16. bp2, the existing bucket function.** The draw is the bucket function the sealing system's experiments
+  already use (HMAC-SHA-256, first eight bytes big-endian, modulo 10000), with its own commitment domain. Sharing it
+  means one golden set checks both. The rate is a whole number of basis points, checked exactly
+  (`r / 10000 == exploration_rate` in one IEEE division). The crate computes HMAC-SHA-256 by hand over its
+  existing `sha2` dependency rather than adding a crate; the golden vectors and the counting vectors hold it to
+  the formula.
+- **V16-17. The unit is the tested item.** A decision may be refused and re-asked. Counting records would let a
+  decider drop a forced option and retry until it is not selected. The unit (`decision_id`, or a business event id's
+  digest) is drawn once, tested once, and is an error unless a record within the resolution window sealed the
+  model's option, nothing earlier executed another action, and execution was confirmed by the horizon.
+- **V16-18. Unclassifiable units are errors in every class.** A selected unit with no score (the decision service
+  never saw it, its release cannot be run again, or the release is a receipt) cannot be put in a class. Charging it
+  to every class is the only choice that cannot favour a class, so `Σ results.n = tested + (K − 1)·unclassifiable`,
+  bounded by the pre-registered `limits.unclassifiable`.
+- **V16-19. Fields added for verifiability.** `resolution_window_hours`, `model_verification`, `eligibility`, `limits`,
+  `record_range.outcome_source` (required, nullable) and `reconciliation` make each count checkable against a
+  pre-registered rule or the attempt's health artifact. Eligibility rules are named, not parameterised, in the
+  certificate: the parameters are in the sealed configuration its digest cites. `lost_draws` is a generic name for
+  draws the gap reconciliation could not account for.
+- **V16-20. Status counts use each unit's first record.** The first record fixes the unit's draw and its case, so
+  counting it is stable however many retries follow. The draft dropped an inequality between forced errors and
+  non-executed statuses: it does not hold when a refusal is followed by compliance, so it would refuse valid
+  certificates.
+- **V16-21. A feed outage voids no-news.** `missing_as_error` is allowed under a no-news rule: a unit whose horizon
+  the outcome feed's completeness watermark does not cover cannot take the no-news label.
+- **V16-22. The counting rules are data.** The rules marked (review) in the spec await the statistics review; the
+  reference counter (`decision_cert.issue.sequential`) and its vectors (`fixtures/v1.6-counting/`) fix the draft so
+  that the review and any issuer elsewhere work from the same cases.

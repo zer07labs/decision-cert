@@ -300,6 +300,8 @@ jobs:
         run: uv run python tools/gen_positive_fixtures.py --check
       - name: negative fixtures and manifest are current
         run: uv run python tools/gen_negative_fixtures.py --check
+      - name: v1.6 counting vectors and manifest are current (fixtures/v1.6-counting/)
+        run: uv run python tools/gen_counting_vectors.py --check
       - name: demo files and manifest are current
         run: uv run python tools/gen_demos.py --check
       - name: inclusion-v1 fixtures and hash list are current (fixtures/inclusion-v1/)

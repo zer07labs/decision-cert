@@ -1,0 +1,163 @@
+{
+ "commit_prefix": "seam.gate.explore.v1\n",
+ "bucket_msg_prefix": "bp2\n",
+ "buckets": 10000,
+ "commitments": [
+  {
+   "salt": "b8590f01ed09679a26daf7f4f5e6911ce5998f155f0b67ab792672f4ae7f3b37",
+   "salt_commitment": "sha256:6c85eb7c6c4d6ea62106bc4dd5be8ac5bf09fb218ab0970dba51ec29d3898038"
+  },
+  {
+   "salt": "0000000000000000000000000000000000000000000000000000000000000000",
+   "salt_commitment": "sha256:793962de9e37b1169e047e20d24466e1e4eb5620697248531c2a9d4e6fe5bc5b"
+  },
+  {
+   "salt": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "salt_commitment": "sha256:e4f319ec59b87b85e3c165093918a943abde1bb2ae33f5a677f84f266ee2cb01"
+  },
+  {
+   "salt": "4dea7cc2f92db912951a9b38c1453cd31a9c016f357c15c987961849597f1429",
+   "salt_commitment": "sha256:86bf396f90cb8b151c183d15e1cf996d166b2ec791503d77d0806c47f026e358"
+  }
+ ],
+ "draws": [
+  {
+   "salt": "b8590f01ed09679a26daf7f4f5e6911ce5998f155f0b67ab792672f4ae7f3b37",
+   "experiment_id": "exp-01JD7Q2M8V00000000000000C1",
+   "unit": "dec:bank-a:loan-intake:000001",
+   "bucket": 7561
+  },
+  {
+   "salt": "b8590f01ed09679a26daf7f4f5e6911ce5998f155f0b67ab792672f4ae7f3b37",
+   "experiment_id": "exp-01JD7Q2M8V00000000000000C1",
+   "unit": "e9e4d1fdf6bdbdebf3d97a3e6aefe470708b9ae5db3d6e8e52b9d196e432b9d5",
+   "bucket": 8353
+  },
+  {
+   "salt": "b8590f01ed09679a26daf7f4f5e6911ce5998f155f0b67ab792672f4ae7f3b37",
+   "experiment_id": "exp-01JD7Q2M8V00000000000000C1",
+   "unit": "é-unit",
+   "bucket": 9864
+  },
+  {
+   "salt": "b8590f01ed09679a26daf7f4f5e6911ce5998f155f0b67ab792672f4ae7f3b37",
+   "experiment_id": "exp-01JD7Q2M8V00000000000000C1",
+   "unit": "a",
+   "bucket": 9337
+  },
+  {
+   "salt": "b8590f01ed09679a26daf7f4f5e6911ce5998f155f0b67ab792672f4ae7f3b37",
+   "experiment_id": "01JBP9000000000000000000AB",
+   "unit": "dec:bank-a:loan-intake:000001",
+   "bucket": 338
+  },
+  {
+   "salt": "b8590f01ed09679a26daf7f4f5e6911ce5998f155f0b67ab792672f4ae7f3b37",
+   "experiment_id": "01JBP9000000000000000000AB",
+   "unit": "e9e4d1fdf6bdbdebf3d97a3e6aefe470708b9ae5db3d6e8e52b9d196e432b9d5",
+   "bucket": 305
+  },
+  {
+   "salt": "b8590f01ed09679a26daf7f4f5e6911ce5998f155f0b67ab792672f4ae7f3b37",
+   "experiment_id": "01JBP9000000000000000000AB",
+   "unit": "é-unit",
+   "bucket": 2295
+  },
+  {
+   "salt": "b8590f01ed09679a26daf7f4f5e6911ce5998f155f0b67ab792672f4ae7f3b37",
+   "experiment_id": "01JBP9000000000000000000AB",
+   "unit": "a",
+   "bucket": 80
+  },
+  {
+   "salt": "0000000000000000000000000000000000000000000000000000000000000000",
+   "experiment_id": "exp-01JD7Q2M8V00000000000000C1",
+   "unit": "dec:bank-a:loan-intake:000001",
+   "bucket": 7955
+  },
+  {
+   "salt": "0000000000000000000000000000000000000000000000000000000000000000",
+   "experiment_id": "exp-01JD7Q2M8V00000000000000C1",
+   "unit": "e9e4d1fdf6bdbdebf3d97a3e6aefe470708b9ae5db3d6e8e52b9d196e432b9d5",
+   "bucket": 7971
+  },
+  {
+   "salt": "0000000000000000000000000000000000000000000000000000000000000000",
+   "experiment_id": "exp-01JD7Q2M8V00000000000000C1",
+   "unit": "é-unit",
+   "bucket": 1234
+  },
+  {
+   "salt": "0000000000000000000000000000000000000000000000000000000000000000",
+   "experiment_id": "exp-01JD7Q2M8V00000000000000C1",
+   "unit": "a",
+   "bucket": 3880
+  },
+  {
+   "salt": "0000000000000000000000000000000000000000000000000000000000000000",
+   "experiment_id": "01JBP9000000000000000000AB",
+   "unit": "dec:bank-a:loan-intake:000001",
+   "bucket": 539
+  },
+  {
+   "salt": "0000000000000000000000000000000000000000000000000000000000000000",
+   "experiment_id": "01JBP9000000000000000000AB",
+   "unit": "e9e4d1fdf6bdbdebf3d97a3e6aefe470708b9ae5db3d6e8e52b9d196e432b9d5",
+   "bucket": 679
+  },
+  {
+   "salt": "0000000000000000000000000000000000000000000000000000000000000000",
+   "experiment_id": "01JBP9000000000000000000AB",
+   "unit": "é-unit",
+   "bucket": 1246
+  },
+  {
+   "salt": "0000000000000000000000000000000000000000000000000000000000000000",
+   "experiment_id": "01JBP9000000000000000000AB",
+   "unit": "a",
+   "bucket": 6348
+  }
+ ],
+ "golden": {
+  "salt": "4dea7cc2f92db912951a9b38c1453cd31a9c016f357c15c987961849597f1429",
+  "experiment_id": "01JBP9000000000000000000AB",
+  "units": [
+   {
+    "unit": "subj-a",
+    "bucket": 6314
+   },
+   {
+    "unit": "subj-b",
+    "bucket": 9126
+   },
+   {
+    "unit": "dec:t-golden:s1",
+    "bucket": 4309
+   },
+   {
+    "unit": "edge-1870",
+    "bucket": 0
+   },
+   {
+    "unit": "edge-1081",
+    "bucket": 9999
+   },
+   {
+    "unit": "subj-é",
+    "bucket": 9729
+   },
+   {
+    "unit": "subj-é",
+    "bucket": 233
+   },
+   {
+    "unit": "用户-42",
+    "bucket": 4771
+   },
+   {
+    "unit": "subj-🙂",
+    "bucket": 9694
+   }
+  ]
+ }
+}

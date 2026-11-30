@@ -284,6 +284,16 @@ _segment = _struct(
     },
     optional=V1_2_FIELDS[1] + V1_3_FIELDS[1] + V1_4_FIELDS[1],
 )
+STATUSES = (
+    "answered",
+    "score_unavailable",
+    "explore_skipped",
+    "cap_exhausted",
+    "gate_unavailable",
+    "explore_refused",
+    "explore_prepared",
+)  # a record's sealed status (spec v1.6 §1.1), in the order of a status count (§2.2)
+_status_count = _struct("StatusCount", dict.fromkeys(STATUSES, _u64))
 _sequential_block = _struct(
     "Sequential",
     {
@@ -299,6 +309,23 @@ _sequential_block = _struct(
                 "classes": _struct("Classes", {"by": _string, "field": _nullable(_string), "values": _seq(_string)}),
                 "basis": _string,
                 "exploration_rate": _f64,
+                "exploration": _nullable(
+                    _struct(
+                        "Exploration",
+                        {
+                            "experiment_id": _string,
+                            "bucket_version": _string,
+                            "unit": _string,
+                            "unit_source": _string,
+                            "salt_commitment": _string,
+                            "salt": _nullable(_string),
+                        },
+                    )
+                ),
+                "resolution_window_hours": _nullable(_u32),
+                "model_verification": _string,
+                "eligibility": _seq(_string),
+                "limits": _struct("Limits", {"unclassifiable": _u64, "lost_draws": _u64}),
                 "interim_rule": _string,
                 "label_horizon_days": _u32,
                 "no_news_rule": _nullable(_struct("NoNewsRule", {"label": _string})),
@@ -317,6 +344,7 @@ _sequential_block = _struct(
                 "last": _string,
                 "decided": _u64,
                 "tested": _u64,
+                "outcome_source": _nullable(_struct("OutcomeSource", {"table": _string, "snapshot_id": _string})),
             },
         ),
         "labels": _struct(
@@ -325,11 +353,33 @@ _sequential_block = _struct(
                 "basis": _struct(
                     "LabelBasis", {"ground_truth": _u64, "action_conditional": _u64, "decider_choice": _u64}
                 ),
-                "resolution": _struct("LabelResolution", {"observed": _u64, "no_news": _u64, "missing_as_error": _u64}),
+                "resolution": _struct(
+                    "LabelResolution",
+                    {"observed": _u64, "no_news": _u64, "missing_as_error": _u64, "not_executed": _u64},
+                ),
+            },
+        ),
+        "reconciliation": _struct(
+            "Reconciliation",
+            {
+                "health_digest": _string,
+                "draws": _struct("Draws", {"answered": _u64, "sealed": _u64, "unsealed": _u64, "lost": _u64}),
+                "unclassifiable": _u64,
+                "tail": _struct("Tail", {"decided": _u64, "selected": _u64, "status": _status_count}),
             },
         ),
         "results": _seq(
-            _struct("ClassResult", {"value": _nullable(_string), "n": _u64, "errors": _u64, "delta": _f64})
+            _struct(
+                "ClassResult",
+                {
+                    "value": _nullable(_string),
+                    "n": _u64,
+                    "errors": _u64,
+                    "delta": _f64,
+                    "status": _status_count,
+                    "rescored": _u64,
+                },
+            )
         ),
     },
 )
@@ -932,9 +982,9 @@ def signed_bytes_v1_5(tenant: str, body_jcs: bytes) -> bytes:
 
 
 def signed_bytes_v1_6(tenant: str, body_jcs: bytes) -> bytes:
-    """The bytes a v1.6 signature covers: `"decision-cert/certificate.v1.6" 0x0A tenant 0x0A JCS(body)` (spec
-    v1.6 §3)."""
-    return f"{CONTEXT_V1_6}\n{tenant}\n".encode() + body_jcs
+    """The fixed-size message a v1.6 signature covers: `"decision-cert/certificate.v1.6" 0x0A tenant 0x0A
+    SHA-256(JCS(body))`, the digest as its 32 raw bytes (spec v1.6 §3). Signed by pure Ed25519."""
+    return f"{CONTEXT_V1_6}\n{tenant}\n".encode() + hashlib.sha256(body_jcs).digest()
 
 
 _V1_6_ONLY_SEQUENTIAL = (
@@ -1030,7 +1080,7 @@ def verify_for_tenant(v: Any, tenant: str, keys: Mapping[str, TrustedKey]) -> Ve
 
 def verify_sequential(v: Any, tenant: str, keys: Mapping[str, TrustedKey], flow: str, env: str) -> Verified:
     """Verify `v`, a `decision-certificate.v1.6`, for the expected `tenant`, `flow` and `env` (spec v1.6 §4), and
-    read it. The schema, every v1.5 check and v1.6's checks beyond the schema (§2.6, among them that every
+    read it. The schema, every v1.5 check and v1.6's checks beyond the schema (§2.7, among them that every
     pre-registered class crossed); then v1.5's checks 1 to 4 over the v1.6 signed bytes built with the expected
     `tenant`; then check 5, `sequential.flow` equals `flow` (`WrongFlow`), and check 6, `sequential.env` equals
     `env` (`WrongEnv`). Any other spec is refused."""

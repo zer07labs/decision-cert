@@ -14,13 +14,16 @@ fn main() {
         let f: serde_json::Value =
             serde_json::from_str(&text).unwrap_or_else(|e| panic!("{path}: {e}"));
         let got = match (f["tenant"].as_str(), f["flow"].as_str(), f["env"].as_str()) {
-            (Some(tenant), Some(flow), Some(env)) => decision_cert::tenant_keys_from_json(&f["keys"])
-                .and_then(|keys| {
+            (Some(tenant), Some(flow), Some(env)) => {
+                decision_cert::tenant_keys_from_json(&f["keys"]).and_then(|keys| {
                     decision_cert::verify_sequential(&f["certificate"], tenant, &keys, flow, env)
-                }),
-            (Some(tenant), _, _) => decision_cert::tenant_keys_from_json(&f["keys"]).and_then(|keys| {
-                decision_cert::verify_for_tenant(&f["certificate"], tenant, &keys)
-            }),
+                })
+            }
+            (Some(tenant), _, _) => {
+                decision_cert::tenant_keys_from_json(&f["keys"]).and_then(|keys| {
+                    decision_cert::verify_for_tenant(&f["certificate"], tenant, &keys)
+                })
+            }
             (None, _, _) => {
                 let keys: BTreeMap<String, String> = serde_json::from_value(f["keys"].clone())
                     .unwrap_or_else(|e| panic!("{path}: {e}"));

@@ -1,6 +1,7 @@
 """The same fixture loop as rust/tests/conformance.rs: agree with the Rust crate on the canonical
-bytes, the certificate id and the verdict of every fixture (v1 to v1.5), and reject every schema mutation. A
-v1.5 file carries the expected `tenant` and moded `keys`, and is verified with `verify_for_tenant`."""
+bytes, the certificate id and the verdict of every fixture (v1 to v1.6), and reject every schema mutation. A
+v1.5 file carries the expected `tenant` and moded `keys`, and is verified with `verify_for_tenant`; a v1.6 file
+also carries the expected `flow` and `env`, and is verified with `verify_sequential`."""
 
 from __future__ import annotations
 
@@ -20,11 +21,16 @@ SETS = {
     "v1.3": 43,
     "v1.4": 70,
     "v1.5": 100,
+    "v1.6": 115,
 }  # each fixture set, and how many fixtures it has at least
 
 
 def verdict(f: Any, cert: Any) -> dc.Verified:
-    """A fixture's verdict: for its expected tenant when it has one (v1.5), else with `verify`."""
+    """A fixture's verdict: for its expected tenant, flow and environment when it has them (v1.6), for its expected
+    tenant when it has one (v1.5), else with `verify`."""
+    if "flow" in f:
+        keys = dc.tenant_keys_from_json(f["keys"])
+        return dc.verify_sequential(cert, f["tenant"], keys, f["flow"], f["env"])
     if "tenant" in f:
         return dc.verify_for_tenant(cert, f["tenant"], dc.tenant_keys_from_json(f["keys"]))
     return dc.verify(cert, f["keys"])
@@ -138,3 +144,18 @@ def test_tenant_keys_are_read_strictly() -> None:
             dc.tenant_keys_from_json({"ed25519:aaaaaaaaaaaaaaaa": bad})
     with pytest.raises(dc.CertError):
         dc.tenant_keys_from_json(["k"])
+
+
+def test_verify_for_tenant_refuses_a_v1_6_certificate() -> None:
+    """A consumer that only upgrades the package cannot accept a v1.6 certificate without the flow and environment
+    checks; `verify_sequential` reads it, and refuses another flow or environment."""
+    f = dc.loads((FIXTURES / "v1.6" / "valid_basic.json").read_text(encoding="utf-8"))
+    keys = dc.tenant_keys_from_json(f["keys"])
+    with pytest.raises(dc.Invalid, match="verify_sequential"):
+        dc.verify_for_tenant(f["certificate"], f["tenant"], keys)
+    v = dc.verify_sequential(f["certificate"], f["tenant"], keys, f["flow"], f["env"])
+    assert v.id == f["certificate_id"]
+    with pytest.raises(dc.WrongFlow):
+        dc.verify_sequential(f["certificate"], f["tenant"], keys, "other-flow", f["env"])
+    with pytest.raises(dc.WrongEnv):
+        dc.verify_sequential(f["certificate"], f["tenant"], keys, f["flow"], "sandbox")

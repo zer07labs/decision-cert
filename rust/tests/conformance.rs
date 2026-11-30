@@ -20,7 +20,9 @@ fn verdict(f: &serde_json::Value, cert: &serde_json::Value) -> Result<Verified, 
         (Some(tenant), Some(flow), Some(env)) => {
             verify_sequential(cert, tenant, &tenant_keys_from_json(&f["keys"])?, flow, env)
         }
-        (Some(tenant), _, _) => verify_for_tenant(cert, tenant, &tenant_keys_from_json(&f["keys"])?),
+        (Some(tenant), _, _) => {
+            verify_for_tenant(cert, tenant, &tenant_keys_from_json(&f["keys"])?)
+        }
         (None, _, _) => {
             let keys: BTreeMap<String, String> = serde_json::from_value(f["keys"].clone()).unwrap();
             verify(cert, &keys)
@@ -106,11 +108,13 @@ fn rust_and_python_agree_on_every_v1_5_fixture() {
 
 #[test]
 fn rust_and_python_agree_on_every_v1_6_fixture() {
-    let set = fixtures("v1.6", 70);
-    assert!(set.iter().all(|(_, f)| f["flow"].is_string() && f["env"].is_string()));
+    let set = fixtures("v1.6", 115);
     assert!(set
         .iter()
-        .any(|(_, f)| f["valid"] == true && f["certificate"]["spec"] == "decision-certificate.v1.6"));
+        .all(|(_, f)| f["flow"].is_string() && f["env"].is_string()));
+    assert!(set.iter().any(
+        |(_, f)| f["valid"] == true && f["certificate"]["spec"] == "decision-certificate.v1.6"
+    ));
     agree_on(set);
 }
 
@@ -121,7 +125,7 @@ fn rust_and_python_agree_on_every_v1_6_fixture() {
 fn only_verify_sequential_reads_a_v1_6_certificate() {
     let want =
         "a v1.6 certificate is verified with its expected tenant, flow and environment (verify_sequential)";
-    for (name, f) in fixtures("v1.6", 70)
+    for (name, f) in fixtures("v1.6", 115)
         .into_iter()
         .filter(|(_, f)| f["valid"] == true)
     {
@@ -130,8 +134,15 @@ fn only_verify_sequential_reads_a_v1_6_certificate() {
         let tenant = f["tenant"].as_str().unwrap();
         let (flow, env) = (f["flow"].as_str().unwrap(), f["env"].as_str().unwrap());
         let e = verify_for_tenant(cert, tenant, &keys).unwrap_err();
-        assert_eq!(e.to_string(), format!("certificate is not a valid decision certificate: {want}"), "{name}");
-        let flat: BTreeMap<String, String> = keys.iter().map(|(k, v)| (k.clone(), v.key.clone())).collect();
+        assert_eq!(
+            e.to_string(),
+            format!("certificate is not a valid decision certificate: {want}"),
+            "{name}"
+        );
+        let flat: BTreeMap<String, String> = keys
+            .iter()
+            .map(|(k, v)| (k.clone(), v.key.clone()))
+            .collect();
         let e = verify(cert, &flat).unwrap_err();
         assert!(e.to_string().contains(want), "{name}: {e}");
         let v = verify_sequential(cert, tenant, &keys, flow, env).unwrap();
@@ -146,11 +157,20 @@ fn only_verify_sequential_reads_a_v1_6_certificate() {
             assert_eq!(x.expired, at == "expires_at", "{name} at {at}");
             assert_eq!(d.verification.unwrap(), v, "{name}");
             // verify_document is verify_for_tenant's: it refuses v1.6
-            assert!(verify_document(cert, tenant, &keys, now).verification.is_err(), "{name}");
+            assert!(
+                verify_document(cert, tenant, &keys, now)
+                    .verification
+                    .is_err(),
+                "{name}"
+            );
         }
         // an expected flow or environment outside the reference form
         let e = verify_sequential(cert, tenant, &keys, "a b", env).unwrap_err();
-        assert!(e.to_string().contains("expected flow and environment must be"), "{name}: {e}");
+        assert!(
+            e.to_string()
+                .contains("expected flow and environment must be"),
+            "{name}: {e}"
+        );
     }
 }
 
@@ -506,4 +526,43 @@ fn rejects_every_mutation(rel: &str) {
         .map(|c| format!("{} {}", c["path"], c["edit"]))
         .collect();
     assert!(accepted.is_empty(), "accepted: {accepted:?}");
+}
+
+/// The crate's bp2 draw and salt commitment give every value of the counting vectors'
+/// `explore_draws.json` (spec v1.6 §1.7), the bucket golden vectors among them.
+#[test]
+fn explore_draws_match_the_counting_vectors() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../fixtures/v1.6-counting/explore_draws.json");
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut n = 0;
+    for c in v["commitments"].as_array().unwrap() {
+        let got = decision_cert::salt_commitment(c["salt"].as_str().unwrap());
+        assert_eq!(got.as_deref(), c["salt_commitment"].as_str());
+        n += 1;
+    }
+    for d in v["draws"].as_array().unwrap() {
+        let got = decision_cert::explore_bucket(
+            d["salt"].as_str().unwrap(),
+            d["experiment_id"].as_str().unwrap(),
+            d["unit"].as_str().unwrap(),
+        );
+        assert_eq!(got, d["bucket"].as_u64(), "{d}");
+        n += 1;
+    }
+    let g = &v["golden"];
+    for u in g["units"].as_array().unwrap() {
+        let got = decision_cert::explore_bucket(
+            g["salt"].as_str().unwrap(),
+            g["experiment_id"].as_str().unwrap(),
+            u["unit"].as_str().unwrap(),
+        );
+        assert_eq!(got, u["bucket"].as_u64(), "{u}");
+        n += 1;
+    }
+    assert!(n >= 29, "only {n} draw vectors");
+    // a salt that is not 64 lowercase hex has no draw and no commitment
+    assert_eq!(decision_cert::salt_commitment(&"A".repeat(64)), None);
+    assert_eq!(decision_cert::explore_bucket("00", "e", "u"), None);
 }

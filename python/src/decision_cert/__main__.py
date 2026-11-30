@@ -1,4 +1,5 @@
-"""`python -m decision_cert verify <cert.json> --keys <keys.json> [--tenant <tenant>] [--now <ts>]`
+"""`python -m decision_cert verify <cert.json> --keys <keys.json> [--tenant <tenant> [--flow <flow> --env <env>]]
+[--now <ts>]`
 
 Exit 0: the certificate verifies against the trusted keys and has not expired at `--now` (default:
 the current time); its id is printed on stdout.
@@ -6,7 +7,9 @@ Exit 1: it does not verify, or it has expired; the reason is printed on stderr.
 Exit 2: usage error, an unreadable file, or a keys file that is not a JSON object of strings (with
 `--tenant`: of key entries, spec v1.5 §4).
 With `--tenant`, the certificate is verified for that expected tenant (any spec; a v1.5 certificate
-needs it). The Rust `decision-cert verify` behaves the same.
+needs it). With `--flow` and `--env` as well, it is verified as a v1.6 certificate for that tenant, flow and
+environment (spec v1.6 §4; only a v1.6 certificate, which needs them). The Rust `decision-cert verify` behaves the
+same.
 
 `python -m decision_cert verify-pack <pack> [--keys <keys.json>] [--now <ts>] [--no-recompute | --require-recompute]
 [--max-total-bytes N] [--max-member-bytes N] [--max-members N]`
@@ -82,7 +85,16 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from . import CertError, Invalid, loads, tenant_keys_from_json, timestamp, verify, verify_for_tenant
+from . import (
+    CertError,
+    Invalid,
+    loads,
+    tenant_keys_from_json,
+    timestamp,
+    verify,
+    verify_for_tenant,
+    verify_sequential,
+)
 from ._bundle import (
     NotYetInCheckpoint,
     backfill_records,
@@ -134,6 +146,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         '{"key", "mode", "host"}).',
     )
     v.add_argument("--tenant", help="The tenant the certificate must be for (spec v1.5); its keys are --keys.")
+    v.add_argument("--flow", help="The flow a v1.6 certificate must be for (spec v1.6 §4); needs --tenant and --env.")
+    v.add_argument(
+        "--env", help="The environment a v1.6 certificate must be for (spec v1.6 §4); needs --tenant and --flow."
+    )
     v.add_argument("--now", help="The time to check expiry at, YYYY-MM-DDTHH:MM:SSZ (default: now).")
     vp = sub.add_parser("verify-pack", help="Verify an evidence pack (a directory or a tar).")
     vp.add_argument("pack", type=Path, help="The pack: a directory holding pack.json, or a tar of one.")
@@ -243,6 +259,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.doc, args.trust, lambda v, t: verify_consistency(v, t).to_json(), ErrorName.CONSISTENCY_FORM
         )
 
+    if (args.flow is None) != (args.env is None) or (args.flow is not None and args.tenant is None):
+        return _usage("--flow and --env go together, and need --tenant")
     try:
         keys_text = args.keys.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as e:
@@ -274,7 +292,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _usage(f"{args.cert}: {e}")
 
     try:
-        if tenant_keys is not None:
+        if tenant_keys is not None and args.flow is not None:
+            cert = verify_sequential(loads(text), args.tenant, tenant_keys, args.flow, args.env)
+        elif tenant_keys is not None:
             cert = verify_for_tenant(loads(text), args.tenant, tenant_keys)
         else:
             cert = verify(loads(text), keys)

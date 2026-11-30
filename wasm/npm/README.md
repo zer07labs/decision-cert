@@ -31,7 +31,8 @@ const r = verifyDocument(
 r.certificate_id;          // "sha256:…", recomputed from the document whatever the verdict
 r.verification.verdict;    // "accepted" or "refused"
 r.verification.error;      // when refused: "Invalid", "UntrustedKey", "BadKey", "BadSignature",
-                           // "WrongTenant" or "KeyMode"
+                           // "WrongTenant" or "KeyMode" (and "WrongFlow" or
+                           // "WrongEnv" from verifySequentialDocument)
 r.expiry;                  // when accepted: { now, expires_at, expired }; otherwise null
 ```
 
@@ -44,6 +45,18 @@ it is due to be measured again.
 Pass the certificate as the text you stored or received, not a re-serialised object:
 `JSON.stringify` can rewrite numbers, and the signature covers the canonical form of the numbers as
 written.
+
+### A v1.6 certificate (draft)
+
+```js
+const { verifySequentialDocument } = require("decision-cert");
+const r = verifySequentialDocument(certText, "acme-bank", keysText, "loan-intake", "live", now);
+```
+
+A `decision-certificate.v1.6` (a draft spec, not yet frozen) is verified for its expected tenant,
+**flow and environment**: the crate's `verify_sequential`, then expiry at `now`, as separate results.
+`verifyDocument` refuses a v1.6 certificate, so a consumer cannot accept one without the flow and
+environment checks. Two more error names come with it: `WrongFlow` and `WrongEnv`.
 
 ### Errors
 

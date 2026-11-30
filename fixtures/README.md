@@ -20,6 +20,22 @@ RFC 8032 verification, as OpenSSL does it; a verifier must also reject a small-o
 
 Fixtures are never edited by hand. Keys and signatures here are public test material only.
 
+**v1.6 (draft).** [`v1.6/`](v1.6/) is the set for the draft
+[`decision-certificate.v1.6`](../spec/decision-certificate.v1.6.md), written by
+`gen_positive_fixtures.py` like v1.1 to v1.5, with its own `FIXTURES.sha256` and
+`mutations/schema_invalid.json`. Each file also carries the expected `flow` and `env`; verify it with
+`verify_sequential` (Python `verify_sequential`, npm `verifySequentialDocument`). The set changes until
+the spec is frozen.
+
+**v1.6 counting vectors (draft).** [`v1.6-counting/`](v1.6-counting/) is not a certificate set. It
+holds the counting rules of spec v1.6 §1.1, §1.6 and §1.7 as data, for an issuer elsewhere to
+reproduce: `explore_draws.json` (salt commitments and bp2 buckets), `units/` (one attempt's records and
+each unit's expected draw, test and resolution, or the refusal), `stop/` (an attempt counted to its
+stop: the per-class counts, labels, reconciliation, tail, record range and `data_hash`, or the refusal),
+and the hash list `COUNTING.sha256`.
+[`python/tools/gen_counting_vectors.py`](../python/tools/gen_counting_vectors.py) writes it from the
+reference counter, `decision_cert.issue.sequential`. Salts there are test values only.
+
 **inclusion-v1.** [`inclusion-v1/`](inclusion-v1/) is the set for
 [`decision-cert-inclusion.v1`](../spec/decision-cert-inclusion.v1.md): proof
 bundles, consistency documents, log trust configurations and leaves over two synthetic logs, plus

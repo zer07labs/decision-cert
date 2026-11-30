@@ -1,0 +1,147 @@
+"""The counting vectors of spec v1.6 §7 (`fixtures/v1.6-counting/`): the reference counter reproduces every
+expected unit, count and refusal; the draw and commitment reproduce every draw vector; the manifest lists every file
+with its hash; and each named rule of the brief has its vector."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import decision_cert as dc
+from decision_cert.issue import sequential as sq
+
+ROOT = Path(__file__).resolve().parents[2] / "fixtures" / "v1.6-counting"
+
+
+def _load(p: Path) -> dict[str, Any]:
+    v: dict[str, Any] = json.loads(p.read_text(encoding="utf-8"))
+    return v
+
+
+UNITS = sorted((ROOT / "units").glob("*.json"))
+STOPS = sorted((ROOT / "stop").glob("*.json"))
+
+
+@pytest.mark.parametrize("path", UNITS, ids=lambda p: p.stem)
+def test_unit_vector(path: Path) -> None:
+    v = _load(path)
+    try:
+        units, post = sq.resolve(v["attempt"], v["records"])
+        got: dict[str, Any] = {"units": sq.unit_summary(units), "post_close": post}
+    except sq.Refused as e:
+        got = {"refused": e.code}
+    assert got == v["expect"]
+
+
+@pytest.mark.parametrize("path", STOPS, ids=lambda p: p.stem)
+def test_stop_vector(path: Path) -> None:
+    v = _load(path)
+    try:
+        got = sq.summary(sq.count(v["attempt"], v["records"]))
+    except sq.Refused as e:
+        got = {"refused": e.code}
+    assert got == v["expect"]
+
+
+def test_draw_vectors() -> None:
+    v = _load(ROOT / "explore_draws.json")
+    for c in v["commitments"]:
+        assert dc.salt_commitment(c["salt"]) == c["salt_commitment"]
+    for d in v["draws"]:
+        assert dc.explore_bucket(d["salt"], d["experiment_id"], d["unit"]) == d["bucket"]
+    g = v["golden"]
+    assert len(g["units"]) == 9
+    for u in g["units"]:
+        assert dc.explore_bucket(g["salt"], g["experiment_id"], u["unit"]) == u["bucket"]
+    with pytest.raises(ValueError):
+        dc.salt_commitment("A" * 64)
+
+
+def test_manifest_lists_every_file() -> None:
+    listed = {}
+    for line in (ROOT / "COUNTING.sha256").read_text(encoding="utf-8").splitlines():
+        h, name = line.split("  ", 1)
+        listed[name] = h
+    files = {p.relative_to(ROOT).as_posix() for p in ROOT.rglob("*.json")}
+    assert set(listed) == files
+    for name, h in listed.items():
+        assert hashlib.sha256((ROOT / name).read_bytes()).hexdigest() == h
+
+
+# The scenarios the counting rules must cover (spec v1.6 §1.1 and §1.6), each with its expected outcome.
+EXPECTED_UNITS: dict[str, tuple[str, bool]] = {
+    "refused_then_compliant": ("observed", False),
+    "refused_no_recommit": ("not_executed", True),
+    "recommit_after_window": ("not_executed", True),
+    "compliant_unconfirmed": ("not_executed", True),
+    "two_refusals_then_compliance": ("observed", False),
+    "business_event_retry": ("observed", False),
+    "open_across_enrollment_close": ("observed", False),
+    "interim_executed_then_model": ("not_executed", True),
+    "explore_prepared_then_commit": ("observed", False),
+    "answer_expired_then_reasked": ("observed", False),
+    "explore_skipped": ("not_executed", True),
+    "cap_exhausted": ("not_executed", True),
+    "gate_unavailable_only": ("not_executed", True),
+    "rescored_in_region": ("not_executed", True),
+    "unscored_receipt_release": ("not_executed", True),
+    "prepared_no_commit": ("not_executed", True),
+}
+EXPECTED_REFUSED: dict[str, str] = {
+    "units/sealed_record_of_another_case": "unit_case_mismatch",
+    "units/no_retained_case": "case_not_retained",
+    "units/draw_mismatch": "draw_mismatch",
+    "units/decider_choice_label": "decider_choice_label",
+    "stop/too_many_lost_draws": "too_many_lost_draws",
+    "stop/too_many_unclassifiable": "too_many_unclassifiable",
+    "stop/not_mature_yet": "not_crossed",
+}
+
+
+def test_named_scenarios_have_their_outcome() -> None:
+    for name, (resolution, error) in EXPECTED_UNITS.items():
+        u = _load(ROOT / "units" / f"{name}.json")["expect"]["units"]
+        assert len(u) == 1 and u[0]["tested"], name
+        assert (u[0]["resolution"], u[0]["error"]) == (resolution, error), name
+    for name, code in EXPECTED_REFUSED.items():
+        assert _load(ROOT / f"{name}.json")["expect"] == {"refused": code}, name
+    for name in ("rescored_out_of_region", "above_max_amount", "below_threshold", "not_selected", "unlisted_segment"):
+        u = _load(ROOT / "units" / f"{name}.json")["expect"]["units"]
+        assert not u[0]["tested"], name
+    assert _load(ROOT / "units" / "first_decided_after_close.json")["expect"] == {"units": [], "post_close": 1}
+
+
+def test_day_134_tail_leaves_the_certificate_alone() -> None:
+    """A 120-day horizon: the stop is a mature prefix in the first weeks; the tail is reported by count and status
+    and its errors never enter the results (spec v1.6 §1.6)."""
+    e = _load(ROOT / "stop" / "day_134.json")["expect"]
+    assert e["results"][0]["errors"] == 0
+    tail_units = [u for u in e["units"] if u["in_tail"]]
+    assert sum(1 for u in tail_units if u["selected"]) == e["reconciliation"]["tail"]["selected"] > 100
+    assert any(u["error"] for u in tail_units if u["tested"])
+    assert e["window"]["end"] < "2026-09-15"
+    d = e["reconciliation"]["draws"]
+    assert d["answered"] == d["sealed"] + d["unsealed"] and d["unsealed"] == 1 and d["lost"] == 1
+
+
+def test_counting_vectors_are_current() -> None:
+    import subprocess
+    import sys
+
+    tool = Path(__file__).resolve().parents[1] / "tools" / "gen_counting_vectors.py"
+    run = subprocess.run([sys.executable, str(tool), "--check"], capture_output=True, text=True, check=False)
+    assert run.returncode == 0, run.stderr
+
+
+def test_unclassifiable_counts_in_every_class() -> None:
+    """With K classes the results' n sum to tested + (K - 1) * unclassifiable (spec v1.6 §1.1, §2.7)."""
+    e = _load(ROOT / "stop" / "segment_classes_with_unclassifiable.json")["expect"]
+    k = len(e["results"])
+    u = e["reconciliation"]["unclassifiable"]
+    assert k == 2 and u == 1
+    assert sum(r["n"] for r in e["results"]) == e["record_range"]["tested"] + (k - 1) * u
+    assert all(r["errors"] >= u for r in e["results"])

@@ -87,7 +87,7 @@ from ._log import (
 from ._map import MAP_KINDS, confidence, probabilities
 from ._monitor import Histogram, ShiftScore, bin_of, chi2_sf, shift_score
 from ._pack import PACK_FORMAT, Check, Limits, PackError, PackReport, measured_cases_hash, verify_pack
-from ._sequential import crossed
+from ._sequential import crossed, explore_bucket, salt_commitment
 from ._verify import (
     ABSTAIN_ALL,
     SPEC,
@@ -98,6 +98,7 @@ from ._verify import (
     SPEC_V1_5,
     SPEC_V1_6,
     SPECS,
+    STATUSES,
     V1_2_FIELDS,
     V1_3_FIELDS,
     V1_5_FIELDS,
@@ -128,7 +129,7 @@ from ._verify import (
     verify_sequential,
 )
 
-__version__ = "0.9.1"
+__version__ = "0.10.0"
 
 __all__ = [
     "ABSTAIN_ALL",
@@ -142,6 +143,7 @@ __all__ = [
     "SPEC_V1_4",
     "SPEC_V1_5",
     "SPEC_V1_6",
+    "STATUSES",
     "V1_2_FIELDS",
     "V1_3_FIELDS",
     "V1_5_FIELDS",
@@ -192,6 +194,7 @@ __all__ = [
     "confidence",
     "cosignature_line",
     "crossed",
+    "explore_bucket",
     "is_expired",
     "key_id",
     "leaf_hash",
@@ -203,6 +206,7 @@ __all__ = [
     "parse_checkpoint",
     "parse_ijson",
     "probabilities",
+    "salt_commitment",
     "shift_score",
     "signed_bytes_v1_5",
     "signed_bytes_v1_6",

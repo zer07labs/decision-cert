@@ -40,13 +40,14 @@ import hashlib
 import json
 import math
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
 import jsonschema
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+import decision_cert as dc
 from decision_cert._sequential import crossed
 from decision_cert.issue import certify as ct
 
@@ -775,8 +776,14 @@ def first_crossing(errors: int, alpha: float, delta_c: float) -> int:
     return n
 
 
+V16_SALT = hashlib.sha256(b"decision-cert v1.6 fixture exploration salt").hexdigest()  # a TEST salt
+V16_EXPERIMENT = "exp-01JD7Q2M8V0000000000000001"
+V16_W = 24  # the resolution window, hours
+STATUS_ZERO = dict.fromkeys(dc.STATUSES, 0)
+
+
 def v16_base(
-    results: list[tuple[str | None, int, int]] | None = None,
+    results: Sequence[tuple[str | None, int, int]] | None = None,
     *,
     by: str = "none",
     field: str | None = None,
@@ -784,17 +791,21 @@ def v16_base(
     rule: str | None = None,
     options: list[str] | None = None,
     automate: list[str] | None = None,
+    unclassifiable: int = 0,
+    verification: str = "recompute",
+    unit_source: str = "decision_id",
 ) -> dict[str, Any]:
     """A v1.6 certificate whose counts agree with `results` [(class, n, errors)] and the pre-registration;
-    `rule` the no-news label (None: missing outcomes count as errors), `basis` the counting basis."""
+    `rule` the no-news label (None: missing outcomes count as errors), `basis` the counting basis, `unclassifiable`
+    the units counted as errors in every class (included in each class's n and errors)."""
     out = make_base(ct.SPEC_V1_5)
     results = results if results is not None else [(None, 300, 5)]
     options = options or ["yes", "no"]
     automate = automate or list(options)
     k = len(results)
     delta_c = V16_DELTA / float(k)
-    tested = sum(n for _, n, _ in results)
-    errors = sum(e for _, _, e in results)
+    tested = sum(n for _, n, _ in results) - (k - 1) * unclassifiable
+    errors = sum(e for _, _, e in results) - (k - 1) * unclassifiable
     band = _cp_band(tested, errors)
     coverage, automated = 0.4116, 0.4116 if automate == options else 0.3
     exploration = basis == "exploration"
@@ -839,9 +850,25 @@ def v16_base(
     }
     no_news = tested // 10 if rule is not None else 0
     missing = 0 if rule is not None else errors // 2
+    not_executed = errors // 3 if exploration else 0
     kind = "action_conditional" if exploration else "ground_truth"
     lb = {"ground_truth": 0, "action_conditional": 0, "decider_choice": 0}
     lb[kind] = tested
+
+    def statuses(n: int) -> tuple[dict[str, int], int]:
+        st = dict(STATUS_ZERO)
+        unscored = min(2, n)
+        refused = min(3, n - unscored) if exploration else 0
+        st.update(answered=n - unscored - refused, score_unavailable=unscored, explore_refused=refused)
+        return st, (unscored if verification == "recompute" else 0)
+
+    result_rows = []
+    for v, n, e in results:
+        st, rescored = statuses(n)
+        result_rows.append({"value": v, "n": n, "errors": e, "delta": delta_c, "status": st, "rescored": rescored})
+    tail_status = dict(STATUS_ZERO)
+    if exploration:
+        tail_status.update(answered=150, cap_exhausted=4, explore_refused=6)
     out["sequential"] = {
         "flow": FLOW,
         "env": ENV,
@@ -853,6 +880,20 @@ def v16_base(
             "classes": {"by": by, "field": field, "values": [v for v, _, _ in results if v is not None]},
             "basis": basis,
             "exploration_rate": rate,
+            "exploration": {
+                "experiment_id": V16_EXPERIMENT,
+                "bucket_version": "bp2",
+                "unit": "decision",
+                "unit_source": unit_source,
+                "salt_commitment": dc.salt_commitment(V16_SALT),
+                "salt": V16_SALT,
+            }
+            if exploration
+            else None,
+            "resolution_window_hours": V16_W if exploration else None,
+            "model_verification": verification,
+            "eligibility": ["max_amount"],
+            "limits": {"unclassifiable": 5, "lost_draws": 0},
             "interim_rule": "escalate",
             "label_horizon_days": V16_HORIZON,
             "no_news_rule": None if rule is None else {"label": rule},
@@ -868,12 +909,26 @@ def v16_base(
             "last": _rec("last"),
             "decided": V16_N,
             "tested": tested,
+            "outcome_source": {"table": "tenant_lake.outcomes", "snapshot_id": "8233445566778899001"},
         },
         "labels": {
             "basis": lb,
-            "resolution": {"observed": tested - no_news - missing, "no_news": no_news, "missing_as_error": missing},
+            "resolution": {
+                "observed": tested - no_news - missing - not_executed,
+                "no_news": no_news,
+                "missing_as_error": missing,
+                "not_executed": not_executed,
+            },
         },
-        "results": [{"value": v, "n": n, "errors": e, "delta": delta_c} for v, n, e in results],
+        "reconciliation": {
+            "health_digest": "sha256:" + hashlib.sha256(b"attempt-health artifact").hexdigest(),
+            "draws": {"answered": 540, "sealed": 531, "unsealed": 9, "lost": 0}
+            if exploration
+            else {"answered": 0, "sealed": 0, "unsealed": 0, "lost": 0},
+            "unclassifiable": unclassifiable,
+            "tail": {"decided": 812, "selected": sum(tail_status.values()), "status": tail_status},
+        },
+        "results": result_rows,
     }
     return out
 
@@ -911,12 +966,24 @@ def v16_fixtures() -> dict[str, dict[str, Any]]:
     hosted = v16_base()
     hosted["signer"] = {"mode": "hosted", "host": ct.key_id(HOST.public_key())}
     ok("valid_hosted", hosted, HOSTED, hosted_keys)
+    # a feed outage voids no-news for the units it spans: missing_as_error under a no-news rule (spec v1.6 §1.1)
+    outage = v16_base(rule="yes")
+    outage["sequential"]["labels"]["resolution"].update(observed=268, missing_as_error=1)
+    ok("valid_feed_outage_missing_with_rule", outage)
+    k3 = V16_DELTA / 3.0
+    unclassified = [(v, first_crossing(e, V16_ALPHA, k3) + 10, e) for v, e in (("east", 4), ("north", 2), ("west", 8))]
+    ok("valid_unclassifiable_in_every_class", v16_base(unclassified, by="segment", field="region", unclassifiable=2))
+    ok("valid_receipt_release", v16_base(verification="receipt"))
+    ok("valid_business_event_units", v16_base(unit_source="business_event_id"))
+    no_source = v16_base()
+    no_source["sequential"]["record_range"]["outcome_source"] = None
+    no_source["sequential"]["preregistration"]["eligibility"] = []
+    ok("valid_no_outcome_source_no_eligibility", no_source)
 
     # the crossing at its boundary: the least n crosses, one record fewer does not
     edge = first_crossing(5, V16_ALPHA, V16_DELTA)
     ok("valid_crossing_at_boundary", v16_base([(None, edge, 5)]))
     bad("invalid_not_crossed_one_record_short", v16_base([(None, edge - 1, 5)]), "class (all) did not cross")
-    k3 = V16_DELTA / 3.0
     short = [("east", first_crossing(1, V16_ALPHA, k3) - 1, 1), ("north", 150, 0), ("west", 400, 6)]
     bad("invalid_one_class_not_crossed", v16_base(short, by="segment", field="region"), "class east did not cross")
     # crosses at delta (one class's level) but not at delta / 3: the split is applied
@@ -930,9 +997,15 @@ def v16_fixtures() -> dict[str, dict[str, Any]]:
         change(cert)
         bad(name, cert, error, **kw)
 
-    seq = lambda c: c["sequential"]  # noqa: E731
-    pre = lambda c: c["sequential"]["preregistration"]  # noqa: E731
-    rr = lambda c: c["sequential"]["record_range"]  # noqa: E731
+    def seq(c: dict[str, Any]) -> Any:
+        return c["sequential"]
+
+    def pre(c: dict[str, Any]) -> Any:
+        return c["sequential"]["preregistration"]
+
+    def rr(c: dict[str, Any]) -> Any:
+        return c["sequential"]["record_range"]
+
     seg = v16_base(segment, by="segment", field="region")
     fixed = "a v1.6 certificate has n_cal = n"
 
@@ -1038,13 +1111,7 @@ def v16_fixtures() -> dict[str, dict[str, Any]]:
     edit(
         "invalid_no_news_without_rule",
         labels_msg,
-        lambda c: seq(c)["labels"]["resolution"].update(observed=297, no_news=1, missing_as_error=2),
-    )
-    edit(
-        "invalid_missing_as_error_with_rule",
-        labels_msg,
-        lambda c: seq(c)["labels"]["resolution"].update(observed=269, missing_as_error=1),
-        base=v16_base(rule="yes"),
+        lambda c: seq(c)["labels"]["resolution"].update(observed=296, no_news=1, missing_as_error=2),
     )
     audit_msg = "audit must be sample at the exploration rate"
     edit("invalid_audit_rate_differs", audit_msg, lambda c: c["audit"].update(rate=0.5))
@@ -1070,6 +1137,133 @@ def v16_fixtures() -> dict[str, dict[str, Any]]:
         lambda c: c.update(expires_at="2027-01-10T00:00:00Z"),
     )
 
+    edit(
+        "invalid_cutoff_before_resolution_window",
+        dates_msg,
+        lambda c: rr(c).update(cutoff="2026-11-11T12:00:00Z"),  # the horizon passed, the window + horizon has not
+    )
+
+    # §2.7: the exploration draw (§1.7)
+    def exp(c: dict[str, Any]) -> Any:
+        return c["sequential"]["preregistration"]["exploration"]
+
+    explore_msg = "under exploration:"
+    edit("invalid_salt_mismatch", "does not match salt_commitment", lambda c: exp(c).update(salt="0" * 64))
+    edit("invalid_salt_null", "reveals its salt", lambda c: exp(c).update(salt=None))
+    edit("invalid_salt_uppercase", "reveals its salt", lambda c: exp(c).update(salt=V16_SALT.upper()))
+    edit("invalid_salt_commitment_form", explore_msg, lambda c: exp(c).update(salt_commitment=V16_SALT))
+    edit("invalid_exploration_null", explore_msg, lambda c: pre(c).update(exploration=None))
+    edit("invalid_bucket_version", explore_msg, lambda c: exp(c).update(bucket_version="bp1"))
+    edit("invalid_unit_subject", explore_msg, lambda c: exp(c).update(unit="subject"))
+    edit("invalid_unit_source", explore_msg, lambda c: exp(c).update(unit_source="subject_id"))
+    edit("invalid_experiment_id_charset", explore_msg, lambda c: exp(c).update(experiment_id="exp 1"))
+    edit("invalid_resolution_window_null", explore_msg, lambda c: pre(c).update(resolution_window_hours=None))
+    edit(
+        "invalid_resolution_window_longer_than_horizon",
+        explore_msg,
+        lambda c: pre(c).update(resolution_window_hours=24 * V16_HORIZON + 1),
+    )
+    edit(
+        "invalid_rate_not_whole_basis_points",
+        explore_msg,
+        lambda c: [pre(c).update(exploration_rate=0.20005), c["audit"].update(rate=0.20005)],
+    )
+    gt = v16_base(basis="ground_truth", rule="no")
+    gt_null = "under ground_truth, exploration and resolution_window_hours are null"
+    edit(
+        "invalid_exploration_under_ground_truth",
+        gt_null,
+        lambda c: pre(c).update(exploration=copy.deepcopy(exp(v16_base()))),
+        base=gt,
+    )
+    edit(
+        "invalid_resolution_window_under_ground_truth",
+        gt_null,
+        lambda c: pre(c).update(resolution_window_hours=24),
+        base=gt,
+    )
+    edit("invalid_model_verification", prereg_msg, lambda c: pre(c).update(model_verification="trusted"))
+    edit(
+        "invalid_eligibility_unsorted",
+        prereg_msg,
+        lambda c: pre(c).update(eligibility=["max_amount", "country_list"]),
+    )
+    edit("invalid_eligibility_charset", prereg_msg, lambda c: pre(c).update(eligibility=["max amount"]))
+
+    # §2.7: per-class status counts, re-scores and the reconciliation
+    edit(
+        "invalid_status_sum",
+        each_msg,
+        lambda c: seq(c)["results"][0]["status"].update(answered=296),
+    )
+    edit("invalid_rescored_above_n", each_msg, lambda c: seq(c)["results"][0].update(rescored=301))
+    edit(
+        "invalid_rescored_under_receipt",
+        each_msg,
+        lambda c: seq(c)["results"][0].update(rescored=1),
+        base=v16_base(verification="receipt"),
+    )
+
+    def rec(c: dict[str, Any]) -> Any:
+        return c["sequential"]["reconciliation"]
+
+    rec_msg = "reconciliation: unclassifiable at most its limit"
+    u_base = v16_base(unclassified, by="segment", field="region", unclassifiable=2)
+    edit(
+        "invalid_unclassifiable_above_limit",
+        rec_msg,
+        lambda c: pre(c)["limits"].update(unclassifiable=1),
+        base=u_base,
+    )
+    edit(
+        "invalid_unclassifiable_above_errors",
+        rec_msg,
+        lambda c: rec(c).update(unclassifiable=5),  # at its limit, but above the class's 4 errors
+        base=v16_base([(None, first_crossing(4, V16_ALPHA, V16_DELTA), 4)]),
+    )
+    edit("invalid_draws_sum", rec_msg, lambda c: rec(c)["draws"].update(unsealed=10))
+    edit("invalid_lost_draws_above_limit", rec_msg, lambda c: rec(c)["draws"].update(lost=1))
+    edit("invalid_tail_status_sum", rec_msg, lambda c: rec(c)["tail"].update(selected=161))
+    edit(
+        "invalid_results_sum_ignores_unclassifiable",
+        range_msg,
+        lambda c: rec(c).update(unclassifiable=1),
+        base=u_base,
+    )
+    edit("invalid_health_digest", "health_digest", lambda c: rec(c).update(health_digest="sha256:" + "A" * 64))
+    edit(
+        "invalid_outcome_source_table",
+        "outcome_source",
+        lambda c: rr(c).update(outcome_source={"table": "lake outcomes", "snapshot_id": "1"}),
+    )
+    edit(
+        "invalid_outcome_source_snapshot",
+        "outcome_source",
+        lambda c: rr(c).update(outcome_source={"table": "lake.outcomes", "snapshot_id": "12345678901234567890"}),
+    )
+    gt_msg = "under ground_truth: no not_executed"
+    edit(
+        "invalid_not_executed_under_ground_truth",
+        gt_msg,
+        lambda c: seq(c)["labels"]["resolution"].update(
+            observed=seq(c)["labels"]["resolution"]["observed"] - 1, not_executed=1
+        ),
+        base=gt,
+    )
+    edit(
+        "invalid_explore_refused_under_ground_truth",
+        gt_msg,
+        lambda c: seq(c)["results"][0]["status"].update(answered=297, explore_refused=1),
+        base=gt,
+    )
+    edit("invalid_draws_under_ground_truth", gt_msg, lambda c: rec(c)["draws"].update(answered=1, unsealed=1), base=gt)
+    edit(
+        "invalid_tail_selected_under_ground_truth",
+        gt_msg,
+        lambda c: rec(c)["tail"].update(selected=1, status={**STATUS_ZERO, "answered": 1}),
+        base=gt,
+    )
+
     # the fields of another spec
     missing = v16_base()
     del missing["sequential"]
@@ -1091,6 +1285,11 @@ def v16_fixtures() -> dict[str, dict[str, Any]]:
     }
     bad("invalid_signed_with_v1_5_context", {}, "signature", signed=v15_framed)
     bad("invalid_signature_over_bare_jcs", {}, "signature", signed=sign_bare(v16_base(), KEY))
+    whole = {
+        **body,
+        "signature": ct.b64url(KEY.sign(f"{ct.CONTEXTS[ct.SPEC_V1_6]}\n{TENANT}\n".encode() + ct.canonical(body))),
+    }  # the v1.6 prefix over the whole JCS, not its digest: not the v1.6 signed message (spec v1.6 §3)
+    bad("invalid_signed_over_whole_document", {}, "signature", signed=whole)
     bad("invalid_prefix_for_another_tenant", v16_base(), "signature", tenant="other-bank")
     other = v16_base()
     other["tenant"] = "other-bank"

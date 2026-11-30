@@ -147,15 +147,17 @@ def canonical(obj: Any) -> bytes:
 def signed_bytes(body: dict[str, Any], tenant: str | None = None) -> bytes:
     """The bytes a certificate's signature covers: the JCS bytes of the body (the certificate without
     `signature`) for v1 to v1.4; for v1.5, `"decision-cert/certificate.v1.5" 0x0A tenant 0x0A` before them,
-    with the body's own `tenant` unless `tenant` is given (spec v1.5 §3); for v1.6 the same with its own
-    context string, `"decision-cert/certificate.v1.6"` (spec v1.6 §3)."""
+    with the body's own `tenant` unless `tenant` is given (spec v1.5 §3); for v1.6 the fixed-size message with its
+    own context string, `"decision-cert/certificate.v1.6" 0x0A tenant 0x0A SHA-256(JCS(body))`, the digest as 32 raw
+    bytes, signed by pure Ed25519 (spec v1.6 §3)."""
     context = CONTEXTS.get(str(body.get("spec")))
     if context is None:
         return canonical(body)
     t = body.get("tenant") if tenant is None else tenant
     if not isinstance(t, str) or not TENANT_RE.fullmatch(t):
         raise CertError(f"tenant {t!r} must be 1 to 128 characters of A-Z a-z 0-9 . _ : -")
-    return f"{context}\n{t}\n".encode() + canonical(body)
+    jcs = canonical(body)
+    return f"{context}\n{t}\n".encode() + (hashlib.sha256(jcs).digest() if context == CONTEXTS[SPEC_V1_6] else jcs)
 
 
 def sign(cert: dict[str, Any], key: Ed25519PrivateKey, *, tenant: str | None = None) -> dict[str, Any]:

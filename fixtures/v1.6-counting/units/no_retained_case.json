@@ -1,0 +1,69 @@
+{
+ "name": "no_retained_case",
+ "rule": "a draw that must be re-scored with no retained case: the attempt is refused",
+ "attempt": {
+  "basis": "exploration",
+  "experiment_id": "exp-01JD7Q2M8V00000000000000C1",
+  "salt": "b8590f01ed09679a26daf7f4f5e6911ce5998f155f0b67ab792672f4ae7f3b37",
+  "salt_commitment": "sha256:6c85eb7c6c4d6ea62106bc4dd5be8ac5bf09fb218ab0970dba51ec29d3898038",
+  "rate_bp": 2000,
+  "unit_source": "decision_id",
+  "resolution_window_hours": 24,
+  "label_horizon_days": 30,
+  "no_news_label": null,
+  "model_verification": "recompute",
+  "options": [
+   "approve",
+   "decline"
+  ],
+  "automate_options": [
+   "approve"
+  ],
+  "abstain_below": 0.9,
+  "classes": {
+   "by": "none",
+   "field": null,
+   "values": []
+  },
+  "eligibility": {
+   "max_amount": 5000
+  },
+  "limits": {
+   "unclassifiable": 3,
+   "lost_draws": 0
+  },
+  "alpha": 0.05,
+  "delta": 0.05,
+  "min_weekly_cycles": 1,
+  "cutoff": "2027-10-06T00:00:00Z",
+  "enrollment_close": "2026-10-31T00:00:00Z",
+  "draws": [],
+  "lost_draws": 0
+ },
+ "records": [
+  {
+   "record": "decision-api:sha256:e8bc163c82eee18733288c7d4ac636db3a6deb013ef2d37b68322be20edc45cc",
+   "decision_id": "dec:bank-a:loan-intake:000097",
+   "decided_at": "2026-09-01T01:00:00Z",
+   "unit_digest": null,
+   "unit_ref": null,
+   "status": "score_unavailable",
+   "explore": true,
+   "action": "decline",
+   "scores": null,
+   "rescore": null,
+   "confirmed_at": "2026-09-01T02:00:00Z",
+   "outcome": {
+    "label": "approve",
+    "at": "2026-09-06T01:00:00Z",
+    "basis": "action_conditional"
+   },
+   "case_digest": "sha256:82047dd038b66391fcecec20d60de4311da3061c06857fa4a2ea55bb9c8a1921",
+   "amount": 1200,
+   "case_retained": false
+  }
+ ],
+ "expect": {
+  "refused": "case_not_retained"
+ }
+}

@@ -7,8 +7,9 @@
 //   node wasm/conformance.cjs <package-dir> <fixtures-dir> [set ...]
 //
 // <package-dir> is the built package (wasm/dist) or an installed one (node_modules/decision-cert).
-// The sets are v1 (the top level of fixtures/), v1.1, v1.2, v1.3, v1.4, v1.5 and inclusion-v1; all of
-// them by default. Prints a count per set and the .wasm's SHA-256; exits 1 on any disagreement.
+// The sets are v1 (the top level of fixtures/), v1.1, v1.2, v1.3, v1.4, v1.5, v1.6 and inclusion-v1; all
+// of them by default. A v1.6 document (one with an expected flow and env) goes through
+// verifySequentialDocument, every other one through verifyDocument. Prints a count per set and the .wasm's SHA-256; exits 1 on any disagreement.
 "use strict";
 
 const crypto = require("node:crypto");
@@ -24,7 +25,7 @@ const dc = require(path.resolve(pkgDir));
 const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, "package.json"), "utf8"));
 
 // The least number of documents per set, as the Rust CI step checks.
-const SETS = { v1: 14, "v1.1": 9, "v1.2": 25, "v1.3": 43, "v1.4": 84, "v1.5": 108 };
+const SETS = { v1: 14, "v1.1": 9, "v1.2": 25, "v1.3": 43, "v1.4": 84, "v1.5": 108, "v1.6": 115 };
 const INCLUSION_MIN_CASES = 300;
 const sets = wanted.length ? wanted : [...Object.keys(SETS), "inclusion-v1"];
 // A document without an expected tenant (v1 to v1.4, which bind none) is checked under this one.
@@ -32,7 +33,24 @@ const NO_TENANT = "conformance";
 // The check time for a document whose own timestamps are not in the spec's form.
 const FIXED_NOW = "2026-01-01T00:00:00Z";
 const SPEC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
-const CERT_ERRORS = new Set(["Invalid", "UntrustedKey", "BadKey", "BadSignature", "WrongTenant", "KeyMode"]);
+const CERT_ERRORS = new Set([
+  "Invalid",
+  "UntrustedKey",
+  "BadKey",
+  "BadSignature",
+  "WrongTenant",
+  "KeyMode",
+  "WrongFlow",
+  "WrongEnv",
+]);
+
+// The document check a fixture's expectations call for: with an expected flow and env (v1.6),
+// verifySequentialDocument; otherwise verifyDocument.
+function verifyFor(f, raw, tenant, keys, now) {
+  return typeof f.flow === "string" && typeof f.env === "string"
+    ? dc.verifySequentialDocument(raw, tenant, keys, f.flow, f.env, now)
+    : dc.verifyDocument(raw, tenant, keys, now);
+}
 
 const failures = [];
 const fail = (where, msg) => failures.push(`${where}: ${msg}`);
@@ -162,10 +180,10 @@ function checkDocument(set, { name, file: f, tree }) {
   const at = (now, label) => {
     let r;
     try {
-      r = dc.verifyDocument(raw, tenant, keys, now);
+      r = verifyFor(f, raw, tenant, keys, now);
     } catch (e) {
       if (e.message.startsWith("now ")) return false; // not a real date: try the next time
-      fail(where, `verifyDocument threw ${e.name}: ${e.message}`);
+      fail(where, `verify threw ${e.name}: ${e.message}`);
       return true;
     }
     runs++;
@@ -208,7 +226,7 @@ function checkMutations(set) {
   f.cases.forEach((c, k) => {
     const where = `${rel} case ${k} (${c.path} ${c.edit})`;
     const raw = rawCertificate(items[k], where, c.certificate);
-    const r = dc.verifyDocument(raw, tenant, keys, FIXED_NOW);
+    const r = verifyFor(f, raw, tenant, keys, FIXED_NOW);
     if (r.verification.verdict !== "refused") fail(where, "accepted a schema-invalid certificate");
     else if (!CERT_ERRORS.has(r.verification.error)) fail(where, `unknown error name ${r.verification.error}`);
   });

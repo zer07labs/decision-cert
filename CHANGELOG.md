@@ -3,6 +3,26 @@
 All notable changes to this repository. The spec (`decision-certificate.v1`, `v1.1`, `v1.2`, `v1.3`, `v1.4` and `v1.5`, all
 frozen) is versioned separately; this log covers the crate, the verifiers, the fixtures and the docs.
 
+## 0.10.0 — unreleased (draft: no tag until the owner approves the v1.6 format)
+
+The draft `decision-certificate.v1.6`: a sequential, anytime-valid measurement per (tenant, flow, environment),
+counted over the decisions of an attempt. The spec is a draft and is not frozen; fields and verdicts may change
+before the freeze. v1 to v1.5 are unchanged, and so are their fixtures and verdicts.
+
+- **Spec** `spec/decision-certificate.v1.6.md` and its schema: units (a decision or a business event) and their
+  resolution within a resolution window, seven sealed statuses with per-class status counts, re-scoring,
+  eligibility, unclassifiable units charged to every class, the mature-prefix stop and the tail after it, the
+  reconciliation of draws, the exploration draw (bp2) with its salt commitment and reveal, an optional outcome
+  source, and a fixed-size signed message (`… tenant 0x0A SHA-256(JCS(body))`).
+- **Verifiers**: `verify_sequential` and `verify_sequential_document` (Rust), `verify_sequential` (Python), and
+  `verifySequentialDocument` (npm). Each checks the revealed salt against its commitment and every count
+  against the pre-registration. `explore_bucket` and `salt_commitment` are exported from both packages. The npm
+  package gains the error names `WrongFlow` and `WrongEnv`.
+- **CLI**: `decision-cert verify … --tenant T --flow F --env E` (Rust and Python) verifies a v1.6 certificate.
+- **Fixtures**: `fixtures/v1.6/` (115 documents, 749 schema-invalid mutations), and the counting vectors
+  `fixtures/v1.6-counting/` from the reference counter `decision_cert.issue.sequential`
+  (`tools/gen_counting_vectors.py`, checked in CI).
+
 ## 0.9.1 — unreleased (tag `v0.9.1` on the merge commit)
 
 Release pipeline only; no code, spec, fixture or verdict change from 0.9.0. The first npm release: 0.9.0's npm

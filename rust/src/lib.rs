@@ -44,7 +44,7 @@ pub mod sequential;
 
 pub use map::{confidence, probabilities, MAP_KINDS};
 pub use monitor::{bin_of, chi2_sf, shift_score, ShiftScore};
-pub use sequential::Sequential;
+pub use sequential::{explore_bucket, salt_commitment, Sequential};
 /// The UTC time type of [`timestamp`], [`Verified::expires_at`] and [`Verified::is_expired`],
 /// re-exported so a caller need not depend on `time` to name it.
 pub use time::UtcDateTime;
@@ -622,10 +622,11 @@ fn expect_tenant(tenant: &str) -> Result<(), CertError> {
 /// Verify `v`, a `decision-certificate.v1.6`, for the expected `tenant`, `flow` and `env` (spec
 /// v1.6 §4), and read it.
 ///
-/// The schema, every v1.5 check and v1.6's checks beyond the schema (spec v1.6 §2.6, among them that
-/// every pre-registered class crossed, [`sequential::crossed`]); then v1.5's checks 1 to 4 with the
-/// v1.6 signed bytes, `"decision-cert/certificate.v1.6" 0x0A tenant 0x0A JCS(body)` built with the
-/// expected `tenant`; then check 5, `sequential.flow` equals `flow` ([`CertError::WrongFlow`]), and
+/// The schema, every v1.5 check and v1.6's checks beyond the schema (spec v1.6 §2.7, among them that
+/// every pre-registered class crossed, [`sequential::crossed`], and that the revealed salt matches
+/// its commitment, [`salt_commitment`]); then v1.5's checks 1 to 4 with the v1.6 signed bytes,
+/// `"decision-cert/certificate.v1.6" 0x0A tenant 0x0A SHA-256(JCS(body))` (the digest's 32 raw
+/// bytes) built with the expected `tenant`; then check 5, `sequential.flow` equals `flow` ([`CertError::WrongFlow`]), and
 /// check 6, `sequential.env` equals `env` ([`CertError::WrongEnv`]). Any other spec is refused.
 pub fn verify_sequential(
     v: &serde_json::Value,
@@ -696,7 +697,13 @@ fn tenant_bound(
         return Err(CertError::KeyMode(kid.clone()));
     }
     let mut msg = format!("{context}\n{tenant}\n").into_bytes();
-    msg.extend(bare_body(obj)?);
+    let body = bare_body(obj)?;
+    if context == CONTEXT_V1_6 {
+        // v1.6 signs the body's SHA-256, a fixed-size message (spec v1.6 §3)
+        msg.extend(Sha256::digest(&body));
+    } else {
+        msg.extend(body);
+    }
     check_signature(&key, &cert, &msg)?;
     verified_obj(obj, cert)
 }

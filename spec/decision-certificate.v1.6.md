@@ -1,19 +1,20 @@
 # Decision certificate, v1.6
 
-Status: **frozen on the owner's approval** of this format (proposed 2026-11-29; until then the text is under review and
-nothing issues v1.6). v1.6 is [`decision-certificate.v1.5`](decision-certificate.v1.5.md) with one new measurement: a
-**sequential, anytime-valid** one. The error of the cases a model would automate is measured record by record, over
-the records of a pre-registered attempt, by a confidence sequence per class. The certificate cites the sealed
-pre-registration and the record range it was computed over (§1, §2). Corrections go in [`ERRATA.md`](ERRATA.md). The
-v1.5 spec text applies to a v1.6 certificate except where this document says otherwise. v1 to v1.5 certificates,
-fixtures and verdicts do not change.
+Status: **draft, not frozen.** It is frozen on the owner's approval of this format, after the independent statistics
+review of the counting rules (§1.1, §1.6) and a signing check of §3 with real key-management signatures. Until then
+the text is under review and nothing issues v1.6. v1.6 is [`decision-certificate.v1.5`](decision-certificate.v1.5.md)
+with one new measurement: a **sequential, anytime-valid** one. The error of the cases a model would automate is
+measured unit by unit, over the records of a pre-registered attempt, by a confidence sequence per class. The
+certificate cites the sealed pre-registration, the exploration draw's commitment and its reveal, and the record range
+it was computed over (§1, §2). Corrections go in [`ERRATA.md`](ERRATA.md). The v1.5 spec text applies to a v1.6
+certificate except where this document says otherwise. v1 to v1.5 certificates, fixtures and verdicts do not change.
 
 **Versions.** Verifiers accept `decision-certificate.v1`, `v1.1`, `v1.2`, `v1.3`, `v1.4`, `v1.5` and `v1.6`, each
 against its own schema. A v1.6 certificate has the v1.5 fields, some of them with fixed values (§2.1), and one more,
 `sequential` (§2.2). `sequential` is required in a v1.6 certificate and is an unknown field in an earlier one. Its
 `method` is always `confidence_sequence` and its `risk` always `automated_error`; a fixed-sample certificate (`ltt`,
 `crc`) stays v1.5. No reference issuer writes v1.6 from records yet; the conformance fixtures are signed by the
-reference signing code.
+reference signing code, and the counting vectors (§7) come from the reference counter.
 
 **A v1.5 verifier given a v1.6 certificate** refuses it: its `spec` is not one it knows (decision-cert 0.9.x and
 earlier say "spec is not decision-certificate.v1, …"). It never accepts one. A v1.6 verifier verifies a v1.6
@@ -21,74 +22,131 @@ certificate only when the consumer asks for it, with the flow and environment it
 
 A decision certificate is a signed record of **a measured process**. A v1.6 certificate states what was measured, on
 which records and how, under which pre-registration. It never guarantees an outcome: the statement (§1.4) holds only
-under its assumption, and says nothing about any single decision or any future record.
+under its assumption, is about the attempt's own records, and says nothing about any single decision or any future
+record.
 
 Machine-readable schema: [`decision-certificate.v1.6.schema.json`](decision-certificate.v1.6.schema.json).
-Conformance fixtures: [`fixtures/v1.6/`](../fixtures/v1.6/).
+Conformance fixtures: [`fixtures/v1.6/`](../fixtures/v1.6/). Counting vectors:
+[`fixtures/v1.6-counting/`](../fixtures/v1.6-counting/).
 
 ## 1. What is measured
 
 ### 1.1 The setting
 
 A tenant runs a decision in one flow and one environment. Before any outcome of the attempt is seen, the tenant seals a
-**pre-registration** (the lifecycle's READY). It fixes the model and its configuration (through a config digest), the
-threshold `abstain_below`, the options that may be automated (`automate_options`), `alpha`, the attempt's `delta`, the
-classes, the counting basis, the label horizon, the no-news rule, the minimum number of weekly cycles and the TTL.
-None of these is chosen from the attempt's outcomes. Records are then decided under the pre-registration, each one
+**pre-registration** (the lifecycle's READY). It fixes the model release and its configuration (through a config
+digest), the threshold `abstain_below`, the options that may be automated (`automate_options`), the eligibility
+restrictions, `alpha`, the attempt's `delta`, the classes, the counting basis, the exploration draw's commitment, the
+resolution window, the label horizon, the no-news rule, the refusal limits, the minimum number of weekly cycles and the
+TTL. None of these is chosen from the attempt's outcomes. Records are then decided under the pre-registration, each one
 scored by the model, and each one's outcome is resolved at the label horizon.
 
-The terms below are normative.
+The terms below are normative. The rules marked **(review)** are in the scope of the independent statistics review
+that gates the freeze; the review may change them before the format is frozen.
 
-- A **record** is one decision in the attempt's flow and environment, with a typed record reference (§2.2), a
-  decision time (`decided_at`, normalised as in v1 §1.1) and the model's raw scores. Its **confidence** and **top
-  option** are as in v1 §1 and v1.3 §1.6, under the certificate's `calibration_map` and `rule`.
-- The **decided** records are every record decided in `window` (§2.1), from `window.start` to `window.end`
-  inclusive, with no gap. `window.start` is not before the pre-registration was sealed (`sealed_at`), so no record is
-  shared with an earlier attempt.
-- A record is **automated** when the model answers it (confidence ≥ `abstain_below`, v1 §1) and its top option is in
-  `automate_options`. This is the region that the lifecycle automates once the certificate is in force.
+- A **record** is one sealed decision in the attempt's flow and environment, with a typed record reference (§2.2), a
+  decision time (`decided_at`, normalised as in v1 §1.1), the model's raw scores in its answer (or none), and a sealed
+  **status**: one of the decision service's answer statuses `answered`, `score_unavailable`, `explore_skipped`,
+  `cap_exhausted`, or one the sealing system writes, `gate_unavailable` (the decision service was not reached; the
+  record carries no answer and states the fallback applied), `explore_refused` (the agent's committed action
+  disagreed with an exploration answer and was refused; nothing was executed) or `explore_prepared` (an exploration
+  answer given to a prepared decision; nothing was executed). A refusal that seals nothing (an answer whose act-by
+  time passed, or an answer that was lost) is not a record: it neither tests nor resolves anything. No record exists
+  while the domain is paused.
+- A record's **confidence** and **top option** are as in v1 §1 and v1.3 §1.6, under the certificate's
+  `calibration_map` and `rule`, from the scores in its answer. A record whose answer has no score (`score_unavailable`,
+  or skipped before scoring) is **re-scored** for the issuer from the retained case under the pre-registered model
+  release and map, when the release is declared `recompute` (re-running it gives the score it would have given). The
+  re-score fixes its class and whether it is automated. Under a `receipt` release (a vendor model, a sampled backend)
+  a re-score is not the score the model would have given, so such a record is **unclassifiable** (below). A record that
+  must be re-scored and whose case was not retained cannot be classed, and leaving it out would select the records:
+  the attempt is refused. **(review)**
+- **Eligibility.** The pre-registration may restrict the population by rules that are pure functions of one case (for
+  example `max_amount`: a case above the amount). `eligibility` names them; their parameters are in the
+  configuration. An ineligible record is neither automated nor tested, and the statement covers eligible cases only.
+  A restriction that depends on earlier traffic (a daily cap) is not an eligibility rule (§1.6).
+- The **decided** records are the records of the units (below) whose first record was decided in `window` (§2.1), from
+  `window.start` to `window.end` inclusive, with no gap. `window.start` is not before the pre-registration was sealed
+  (`sealed_at`), so no record is shared with an earlier attempt.
+- A record is **automated** when the model answers it (confidence ≥ `abstain_below`, v1 §1), its top option is in
+  `automate_options`, it is eligible and its class is listed (§1.5). This is the region that the lifecycle automates
+  once the certificate is in force.
+- The **counting basis** (`basis`) is pre-registered and decides what is tested:
+  - `exploration`: the units of the exploration slice, drawn at random at the pre-registered `exploration_rate` by the
+    decision service (§1.7). The tested item is the **unit**, not the record:
+    - A unit is the **assignment unit** the draw is computed for. With `unit_source` `business_event_id`, it is the
+      business event: the lowercase hex SHA-256 of the tenant's business event id (the record's unit digest), so the
+      retries of one payment or dispute share one draw. With `unit_source` `decision_id`, it is the decision id of the
+      unit's first record; each later record of the unit carries that id as its unit reference. Every record of a unit
+      shares the unit's draw. A unit's **first record** is its earliest decided record.
+    - A unit is in the slice when its draw selects it (§1.7). A unit's **scores** are those of its first answer (the
+      earliest of its records whose answer carries scores; every answer of a unit is to the same case), or its
+      re-score when none does. A slice unit that these scores and its first record's case put in the automated region
+      is **tested**, once, with that class.
+    - A tested unit is **executed** when a record of the unit sealed the model's own option (an `automate` of the top
+      option, marked as exploration, status `answered`) within the pre-registered **resolution window** `W` after the
+      unit's first record, with no earlier record of the unit having committed and executed another action, **and**
+      an execution confirmation for that record arrived by its label horizon. The confirmation is a separate
+      authenticated fact from the system that performs the action, never read from the seal. Otherwise the unit is an
+      **error**, with resolution `not_executed`, whatever outcome arrived. So an `explore_refused` or
+      `explore_prepared` record alone is never an error: an agent that complies under the same unit within `W` is not
+      charged, and the compliant record carries the unit's outcome. A unit in which a record already executed another
+      action (the interim rule, a fallback, the agent's own choice) is an error, and a later record cannot cure it. An
+      agent that walks away, re-enters outside the unit or commits after `W` still produces an error, so abandoning a
+      draw cannot improve the result. **(review)**
+    - On the unit's executing record the outcome of the model's option is observed, so an `action_conditional` label
+      is a label of the model's answer. Units outside the slice are not tested, because the outcome of an option that
+      was not taken is not observed.
+  - `ground_truth`: every automated record is its own unit and is tested, each with a `ground_truth` label (or
+    `no_news` / `missing_as_error` at the horizon). There is no draw, no resolution window and no `not_executed`.
+- An **unclassifiable** unit is a selected (under `ground_truth`, a decided) eligible unit whose class cannot be fixed: its only
+  records are `gate_unavailable` (the decision service never saw the case, so there is no score and no retained case),
+  its release can no longer be run, or it has no score under a `receipt` release. It is tested as an **error in every
+  listed class**, so it can never help a class cross. The attempt is refused when unclassifiable units exceed the
+  pre-registered limit. **(review)**
 - A record's **class** is set by the pre-registered `classes.by` (§1.5).
-- A record's **label** is resolved at the label horizon, `decided_at` + `label_horizon_days` days:
+- A tested unit's **label** is resolved at the label horizon, `decided_at` of its executing record (under
+  `ground_truth`, of the record) + `label_horizon_days` days:
   - `observed`: its outcome was recorded by the horizon. Its **basis** says how the label was obtained: `ground_truth`
     (the domain's declared ground truth, independent of the action taken), or `action_conditional` (an outcome that
     was observed because of the action taken, such as a chargeback after an approval). A label that is the decider's
-    own choice (`decider_choice`) is never a label: an attempt with one among its tested records is refused, and the
-    record is never silently left out, because leaving it out would select the records.
+    own choice (`decider_choice`) is never a label: an attempt with one among its tested units is refused, and the
+    unit is never silently left out, because leaving it out would select the records.
   - `no_news`: no outcome was recorded by the horizon, and the pre-registration declares a **no-news rule**: such a
-    record takes the rule's label (for example, payments: no chargeback by the horizon counts as good).
-  - `missing_as_error`: no outcome was recorded by the horizon, and no no-news rule is declared. The record counts as
-    an **error**, whatever the model answered.
+    unit takes the rule's label (for example, payments: no chargeback by the horizon counts as good). The rule applies
+    only to a unit (under `exploration`, an executed unit) whose outcome feed's completeness watermark covers its
+    horizon; a feed outage voids no-news for the units it spans, and they resolve `missing_as_error`.
+  - `missing_as_error`: no outcome was recorded by the horizon, and no no-news rule applies. The unit counts as an
+    **error**, whatever the model answered.
+  - `not_executed`: under `exploration`, the unit was not executed (above). An **error**.
 
-  An outcome recorded after the horizon is ignored, so a record's label never depends on when it was looked at. A
-  `no_news` or `missing_as_error` record's basis is the counting basis's own kind (below): `ground_truth` under
+  An outcome recorded after the horizon is ignored, so a label never depends on when it was looked at. A `no_news`,
+  `missing_as_error` or `not_executed` unit's basis is the counting basis's own kind: `ground_truth` under
   `ground_truth` (the declared no-news rule is then part of the domain's ground truth), `action_conditional` under
   `exploration` (no news is observed through the action taken).
-- The **counting basis** (`basis`) is pre-registered and decides which automated records are tested:
-  - `exploration`: the records of the exploration slice, drawn at random at the pre-registered `exploration_rate` by
-    the decision service, on which the action sealed was the model's own option. On these records the outcome of the
-    model's option is observed, so an `action_conditional` label is a label of the model's answer. Records outside
-    the slice are not tested, because the outcome of an option that was not taken is not observed.
-  - `ground_truth`: every automated record, each with a `ground_truth` label (or `no_news` / `missing_as_error` at
-    the horizon).
-
-  An automated record of a listed class that the basis selects is **tested**. Records the model does not automate,
-  records outside the listed classes and, under `exploration`, records outside the slice are decided but not tested.
-- A tested record is an **error** when its label is `missing_as_error`, or its top option is not its label.
+- A tested unit is an **error** when its label is `missing_as_error` or `not_executed`, or its top option (from its
+  scores) is not its label.
+- **Inputs that refuse the attempt.** Every record of a unit is of one case (the unit's first record's case digest);
+  a sealed record of another case, a later record whose unit has no first record in the attempt, a record with no unit
+  digest under `business_event_id` units, a record that must be re-scored with no re-score supplied, an eligibility
+  rule the issuer does not implement, an unknown status and an outcome label that is not one of `options` each refuse
+  the attempt rather than drop a record. **(review)**
 
 ### 1.2 The assumption
 
-For each class, in decision-time order (by `decided_at`, then by record reference, bytewise), the tested records form a
-sequence x₁, x₂, … with xᵢ = 1 for an error and 0 otherwise. The statement (§1.4) is about the **conditional error
-probability** of each tested record given the records before it, P(xᵢ = 1 | x₁, …, xᵢ₋₁). It assumes the records are
-tested in decision-time order, as a complete prefix of the window, and that a record's inclusion does not depend on its
-own outcome: §1.1's horizon rule is what makes that so, since every decided record is resolved at its horizon whether
-or not its outcome arrived early. It assumes nothing about the records being exchangeable with any earlier data. It
-does not hold for records unlike the attempt's (another time, population, product or configuration).
+For each class, in **unit order** (by the first record's `decided_at`, then by the unit, bytewise), the tested units form
+a sequence x₁, x₂, … with xᵢ = 1 for an error and 0 otherwise. The statement (§1.4) is about the **conditional error
+probability** of each tested unit given the units before it, P(xᵢ = 1 | x₁, …, xᵢ₋₁). It assumes the units are tested
+in unit order, as a complete prefix of the window, and that a unit's inclusion does not depend on its own outcome:
+§1.1's horizon and resolution rules are what make that so, since every selected unit is resolved at its horizon whether
+or not its outcome arrived early, and a non-executed unit is counted, not dropped. It assumes the draw was not known to
+anyone who chose which cases to submit (§1.7). It assumes nothing about the units being exchangeable with any earlier
+data. It does not hold for cases unlike the attempt's (another time, population, product or configuration).
 
 ### 1.3 The confidence sequence (normative)
 
-For a class with `n` tested records of which `e` are errors, and the class's level `δ_c` (§1.5), the **test
-supermartingale** for the null hypothesis "every tested record's conditional error probability is at least `alpha`"
+For a class with `n` tested units of which `e` are errors, and the class's level `δ_c` (§1.5), the **test
+supermartingale** for the null hypothesis "every tested unit's conditional error probability is at least `alpha`"
 is the uniform mixture over the grid qⱼ = `alpha` · j / 20, j = 1, …, 19, of the likelihood ratios of Bernoulli(qⱼ)
 against Bernoulli(`alpha`):
 
@@ -105,8 +163,8 @@ E_n = (1/19) · Σ_{j=1..19} (j/20)^e · ((1 − alpha·j/20) / (1 − alpha))^(
 - **It depends only on (n, e)**, not on the order of the errors, so a verifier recomputes it from the counts in the
   certificate.
 - **The class crosses** when E_n ≥ 1/δ_c, that is, when Σⱼ (j/20)^e · ((1 − alpha·j/20)/(1 − alpha))^(n − e) ≥
-  19/δ_c, computed by the recipe below. The certificate states the counts at the **stop**, the last tested record of
-  the attempt (`record_range.last`); every class is evaluated there.
+  19/δ_c, computed by the recipe below. The certificate states the counts at the **stop** (§1.6); every class is
+  evaluated there.
 
 **The recipe.** Every operation is an IEEE-754 binary64 operation, rounded to nearest, even on ties: +, −, ×, ÷ only,
 no fused multiply–add, in exactly this order. Every implementation then computes the same bits. A **scaled value** is a
@@ -134,19 +192,28 @@ Shafer, 2023, *Statist. Sci.* 38(4)). The grid is a frozen part of the definitio
 
 ### 1.4 The statement
 
-With the classes, levels and assumption of §1.2 and §1.5: if, for some class, every tested record's conditional error
+With the classes, levels and assumption of §1.2 and §1.5: if, for some class, every tested unit's conditional error
 probability was at least `alpha`, the probability that this class crossed at the stop is at most `δ_c`; and the
 probability that the certificate was issued — every class crossed — while any class's conditional error probability
-was at least `alpha` throughout is at most `delta`. In plain words, for each listed class, the error of the records the
-model would automate was measured as below `alpha`, at confidence `1 − δ_c`, by a test that stays valid however long
-the attempt ran and whenever it stopped.
+was at least `alpha` throughout is at most `delta`. In plain words, for each listed class, the error of the eligible
+cases the model would automate was measured, over the attempt's tested units, as below `alpha`, at confidence
+`1 − δ_c`, by a test that stays valid however long the attempt ran and whenever it stopped.
+
+The statement is about a **historical** quantity: the attempt's own units, decided in `window` under the
+pre-registration. It is not a prediction for later cases; the post-certification monitor watches those.
 
 | `method` | `risk` | Statement |
 |---|---|---|
-| `confidence_sequence` | `automated_error` | §1.4, per class, over the tested records of the automated region. |
+| `confidence_sequence` | `automated_error` | §1.4, per class, over the tested units of the automated region. |
 
 `automated_error` is a new `risk`. It is not v1's `selective_error` (the error among the answered cases, over a
 calibration split) and not v1.3's automated share, which v1.3 §1.6 says carries no bound.
+
+**Trust.** Under `exploration`, the assignment is **reproducible**: committed before any outcome, recomputable by a
+record holder after the reveal (§1.7), and reconciled at issuance against the decision service's draw records and the
+sealing system's records (§1.6). The claim assumes a **trusted decision service** (it holds the exploration key and
+computes the draw) and a **trusted sealing system** (it seals every record and enforces the draw). It does not resist
+a malicious decision service, sealing system or operator; that would need independent entropy and witnessing.
 
 ### 1.5 Classes and the delta split
 
@@ -160,14 +227,85 @@ calibration split) and not v1.3's automated share, which v1.3 §1.6 says carries
   it is not tested, and is never automated under the certificate (§4).
 
 There is no implicit remainder class: a class is tested only when it is listed. `K` is the number of pre-registered
-classes (1 for `none`), whether or not a class has tested records; a listed class with no tested records has E = 1
-and never crosses, so it blocks the certificate.
+classes (1 for `none`), whether or not a class has tested units; a listed class with no tested units has E = 1
+and never crosses, so it blocks the certificate. An unclassifiable unit (§1.1) is tested in every class, as an error.
 
 **The delta split.** `δ_c` = `delta` ÷ `K`, one IEEE-754 division, the same for every class. A certificate exists only
 when every class crossed. Each class's own statement is valid at `delta`; the split buys the simultaneous statement
 across classes, which keeps a class's bound valid when it is read alone (a per-class view, a later per-class hold). It
 costs ln K in the evidence each class needs. `delta` is the attempt's share of the domain's budget, allocated by the
-control plane at READY; the budget across attempts is the control plane's account, not a certificate field.
+control plane at READY; the budget across attempts is the control plane's account, not a certificate field. An
+attempt's `delta` stays spent whether or not it is issued.
+
+### 1.6 Attempt close, the tail and reconciliation
+
+**Four events close an attempt** (review):
+
+1. **The stop (mature-prefix crossing).** The issuer evaluates the classes over the tested units in unit order, using
+   only **mature** units: a unit is mature once its first record's `decided_at` + `W` + the label horizon has passed
+   (under `ground_truth`, `decided_at` + the horizon). The stop is the first unit at which every class has crossed. It
+   is a stopping time in unit order, so Ville's inequality holds. `window.end` is the stopping unit's first-record
+   `decided_at`, and `record_range.last` is that record.
+2. **Enrollment close.** The control plane publishes a decisions revision without the exploration block; the decision
+   service draws no more.
+3. **Issuance.** The certificate's counts end at the stop. The **tail** (the records, decided before enrollment
+   close, of the units whose first record is after the stop) is reconciled and reported by count and status,
+   untested, and never dropped selectively: it lies after a stop that earlier units fixed. Its errors do not change the certificate. `delta` is not reclaimed.
+4. **Reveal.** The decision service reveals the exploration salt only after a close barrier: enrollment close is
+   applied by every decision service replica of the attempt, no answer issued before the close can still be sealed,
+   and the resolution window of every unit still unresolved at enrollment close has passed. A unit open across the stop
+   or enrollment close keeps its draw until its window ends.
+
+An attempt that never crosses closes at a pre-registered maximum window or by abandonment; either way its `delta`
+stays spent.
+
+**Reconciliation.** Before issuing, the issuer reconciles the complete attempt range (through enrollment close):
+
+- **draws**: every selected draw the decision service answered in the attempt (its draw records), against the sealed
+  records. `answered` = `sealed` + `unsealed`; an answered draw that was never sealed is reported by count. A gap in a
+  replica's draw-record batches means some draws may be unrecorded; the issuer reconciles the gap against the sealed
+  records (every revealed draw is sealed) and the attempt is refused when unreconciled **lost draws** exceed the
+  pre-registered limit. **(review)**
+- **units**: the authenticated record chain's boundaries and counts, including `explore_skipped`, `explore_refused` and
+  `explore_prepared` records, so a record cannot be omitted without detection. `data_hash` hashes the supplied list
+  only; omitted records are detectable against this independently established population, not by the hash.
+- **attempt health**: the issuer writes an attempt-health artifact to the evidence pack (expected against observed
+  allocation, a sample-ratio check over the slice; duplicate units; delivery losses; label coverage by arm, class and
+  status), with pass and refuse thresholds pre-registered at READY. A failed check refuses the attempt. The
+  certificate cites the artifact by digest.
+
+**Pauses, outages and caps** (review):
+
+- While a domain is **paused**, no draw is computed and no record enters the attempt: nothing is selected. A pause is
+  an admission decision fixed before the records it affects exist, so it does not select on outcomes. The paused
+  intervals are reported in the evidence pack.
+- A unit whose only records are `gate_unavailable` is unclassifiable (§1.1): its bucket is computable after the reveal,
+  but it has no score.
+- `daily_cap` exhaustion depends on the day's earlier traffic and arrival order, so it is not a pure function of the
+  case and cannot be an eligibility rule. A selected unit whose first record is `cap_exhausted` (the interim answer
+  executed) is a non-executed error. A history-dependent subset can have a much higher error than the measured
+  population (v1.3 §1.6), so a consumer never applies such a cap to automation under a v1.6 certificate (§4).
+
+### 1.7 The exploration draw, its commitment and its reveal
+
+Under `exploration`, the decision service computes each unit's draw from a per-experiment **salt** it derives and never
+stores. At READY it commits to the salt, and the commitment is sealed in the pre-registration; at attempt close, after
+the barrier (§1.6), the salt is revealed and written into the certificate. With the salt, a record holder recomputes
+every record's draw, as it recomputes `data_hash`.
+
+- **Commitment**: `salt_commitment` = `sha256:` + hex SHA-256 of `"seam.gate.explore.v1"` ‖ `0x0A` ‖ *salt*, where
+  *salt* is the 32 raw bytes whose lowercase hex is `salt`. A verifier checks it (§2.6).
+- **The draw** (`bucket_version` `bp2`): *bucket* = the first eight bytes of HMAC-SHA-256(*salt*, `"bp2"` ‖ `0x0A` ‖
+  `experiment_id` ‖ `0x0A` ‖ *unit*), read as an unsigned big-endian integer, modulo 10000, where *unit* is the UTF-8
+  of the unit (§1.1: the lowercase hex unit digest, or the decision id). The unit is in the slice when *bucket* <
+  `exploration_rate` × 10000, a whole number of basis points from 1 to 9999.
+- `unit` is always `"decision"`: one business decision. The salt of a subject-keyed allocation is never revealed, so
+  v1.6 does not certify one.
+- Each attempt has a fresh `experiment_id`, so a fresh salt; an experiment id is never reopened or reused.
+
+The salt is known to no tenant, agent or sealing system during the attempt, so no one choosing which cases to submit can
+predict the draw (§1.2). Revealing it discloses the draw for the attempt's decision units; it does not make the evidence
+anonymous, and the reveal and the joined evidence stay tenant- and auditor-scoped.
 
 ## 2. Fields
 
@@ -183,31 +321,34 @@ Every v1.5 field is present. These have fixed values or a v1.6 meaning; a verifi
 | `delta` | The attempt's pre-registered `delta`, in (0, 1). Never null. |
 | `abstain_below` | The pre-registered threshold, in [0, 1]. Not selected from the attempt's records. |
 | `automate_options` | The pre-registered options that may be automated. |
-| `calibration_map` | The map in force during the attempt, pre-registered through the config digest. |
+| `calibration_map` | The map in force during the attempt, pre-registered through the config digest. A candidate map under evaluation is this map; it changes neither the basis nor the classes. |
 | `n` | The decided records. |
 | `n_cal` | Equal to `n`. |
 | `n_temperature` | `0`: no record of the attempt fitted the map. |
-| `split` | `{"method": "time", "seed": null}`: records are taken in decision-time order. |
+| `split` | `{"method": "time", "seed": null}`: units are taken in unit order. |
 | `coverage` | The share of the `n` decided records the model answers at `abstain_below` (descriptive). |
 | `ucb` | `null`: the claim is per class (§1.4), in `sequential.results`. |
-| `realized_band` | The two-sided Clopper–Pearson interval at `level` (v1 §1.2) of the error of all tested records together, from `sequential.record_range.tested` records with the errors summed over the classes (descriptive). |
+| `realized_band` | The two-sided Clopper–Pearson interval at `level` (v1 §1.2) of the error of all tested units together, from `sequential.record_range.tested` units with the errors of the classes summed and each unclassifiable unit counted once (descriptive). |
 | `automated` | `coverage`: the share of the `n` decided records that are automated (v1.3). `ucb` null, `realized_band` equal to the top-level `realized_band`, `loss_sum` and `realized_cost` null. |
 | `confidence_histogram` | Over the `n` decided records, as v1.2 (or null, withheld). |
 | `segments` | `[]`. Classes take the place of segments; a per-class threshold is not in v1.6. |
 | `cost`, `pvalue`, `loss_sum`, `realized_cost` | `null`. |
-| `window` | Not null: `start` and `end` are the first and last `decided_at` of the decided records. |
+| `window` | Not null: `start` is the first `decided_at` of the decided records; `end` is the stopping unit's first-record `decided_at` (§1.6). |
 | `fitted_at` | When the certificate was computed; not before `record_range.cutoff`. |
 | `expires_at` | `record_range.cutoff` + the pre-registered `ttl_days` days, exactly. (v1's rule from `window.end` would expire a certificate before it is issued, once the label horizon is longer than the TTL.) |
-| `audit` | `n` is the tested records. Under `basis` `exploration`: `{"mode": "sample", "rate": exploration_rate, "propensity_logged": true}`. Under `ground_truth`: `{"mode": "full-label", "rate": 1, "propensity_logged": false}`. |
-| `data_hash` | `sha256:` of the JCS bytes of a list with one entry per **decided** record, sorted bytewise by record reference: `[record, raw_scores \| null, decided_at, class \| null, tested, exploration, label_index \| null, basis \| null, resolution \| null]`. `tested` and `exploration` are booleans. `label_index`, `basis` and `resolution` are non-null exactly for tested records, except that `label_index` is null for `missing_as_error`. Only a holder of the records can recompute it. |
-| `tenant`, `signer`, `signer_key_id`, `signature` | As v1.5 (§3). |
+| `audit` | `n` is the tested units. Under `basis` `exploration`: `{"mode": "sample", "rate": exploration_rate, "propensity_logged": true}`. Under `ground_truth`: `{"mode": "full-label", "rate": 1, "propensity_logged": false}`. |
+| `data_hash` | `sha256:` of the JCS bytes of a list with one entry per **decided** record, sorted bytewise by record reference: `[record, raw_scores \| null, decided_at, class \| null, tested, exploration, label_index \| null, basis \| null, resolution \| null, status, rescored, unit \| null]`. `raw_scores` are the scores in the record's answer, or, on a unit's first record, its re-score when the unit was re-scored; `class` is the unit's class (null for `none`, and for an unclassifiable unit). `tested` is true on the record that carries its unit's test (the unit's first record) and `exploration` true on every record of a selected unit; both are booleans, as is `rescored`. `label_index`, `basis` and `resolution` are non-null exactly on records with `tested` true, except that `label_index` is null for `missing_as_error` and `not_executed`. `status` is the record's sealed status. `unit` is the unit (§1.1) under `exploration`, null under `ground_truth`. Only a holder of the records can recompute it. |
+| `tenant`, `signer`, `signer_key_id`, `signature` | As v1.5, with the v1.6 signed message (§3). |
 
 ### 2.2 `sequential`
 
 Every field is required; nullable ones are marked. A **reference string** is 1 to 128 characters of `A-Z a-z 0-9 . _
 : -` (v1.5's `tenant` form). A **record reference** is `<source>:sha256:<64 lowercase hex>`, where `<source>` is 1 to
 32 characters of `a-z 0-9 -` starting with a letter (for example the decision service's audit-line reference,
-`decision-api:sha256:<hex>`). A **digest** is `sha256:<64 lowercase hex>`.
+`decision-api:sha256:<hex>`). The content digest is the authority; where the record is stored is not part of it. A
+**digest** is `sha256:<64 lowercase hex>`. A **count** is an integer from 0 to 2⁵³ − 1. A **status count** is an object
+of seven counts, one per status of §1.1: `{answered, score_unavailable, explore_skipped, cap_exhausted,
+gate_unavailable, explore_refused, explore_prepared}`.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -217,50 +358,66 @@ Every field is required; nullable ones are marked. A **reference string** is 1 t
 | `preregistration` | object | §2.3. |
 | `record_range` | object | §2.4. |
 | `labels` | object | §2.5. |
-| `results` | array | One entry per pre-registered class, in `classes.values`' order (one entry for `none`): `{value, n, errors, delta}`. `value` is the class (null for `none`); `n` the tested records of the class, 0 to 10⁹; `errors` its errors, at most `n`; `delta` its level `δ_c` (§1.5). |
+| `reconciliation` | object | §2.6. |
+| `results` | array | One entry per pre-registered class, in `classes.values`' order (one entry for `none`): `{value, n, errors, delta, status, rescored}`. `value` is the class (null for `none`); `n` the tested units of the class, unclassifiable units included, 0 to 10⁹; `errors` its errors, at most `n`; `delta` its level `δ_c` (§1.5); `status` a status count of its tested units by their first record's status, summing to `n`; `rescored` the tested units whose class was fixed by a re-score, at most `n`. |
 
 ### 2.3 `sequential.preregistration`
 
 The sealed pre-registration is the control plane's document; the certificate cites it. Only a holder of the sealed
 document can check the values below against `digest`; a certificate verifier checks them against the rest of the
-certificate (§2.6). The values the v1.5 fields already carry (`alpha`, `delta`, `abstain_below`, `automate_options`,
+certificate (§2.7). The values the v1.5 fields already carry (`alpha`, `delta`, `abstain_below`, `automate_options`,
 the map) are the pre-registered ones by §2.1 and are not repeated here.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `digest` | digest | Of the sealed pre-registration, exactly the bytes the control plane sealed. |
-| `config_digest` | digest | Of the configuration it freezes (the domain files, rules, required fields, model, pool manifest, cost matrix), as the pre-registration states it. |
+| `config_digest` | digest | Of the configuration it freezes (the domain files, rules, required fields, model release, calibration artifact, eligibility parameters, pool manifest, cost matrix, attempt-health thresholds), as the pre-registration states it. |
 | `sealed_at` | timestamp | When the pre-registration was sealed. |
 | `classes` | object | `{by, field, values}` (§1.5). `field` is the segment field for `segment`, else null. |
 | `basis` | `"exploration"` \| `"ground_truth"` | §1.1. |
-| `exploration_rate` | number | The share of records drawn into the exploration slice, in (0, 1) under `exploration`, in [0, 1) under `ground_truth`. |
+| `exploration_rate` | number | The share of units drawn into the exploration slice. Under `exploration`, a whole number of basis points: `exploration_rate` = *r* ÷ 10000 (one IEEE-754 division) for a whole *r* from 1 to 9999. Under `ground_truth`, in [0, 1). |
+| `exploration` | object \| null | §1.7: `{experiment_id, bucket_version, unit, unit_source, salt_commitment, salt}`. Not null exactly under `exploration`. `experiment_id` a reference string; `bucket_version` `"bp2"`; `unit` `"decision"`; `unit_source` `"decision_id"` \| `"business_event_id"`; `salt_commitment` a digest; `salt` the revealed salt, 64 lowercase hex, or null (a certificate verifier refuses a null salt: an exploration certificate always carries the reveal). |
+| `resolution_window_hours` | integer \| null | `W` (§1.1), 1 to 87600 hours and at most the label horizon; not null exactly under `exploration`. |
+| `model_verification` | `"recompute"` \| `"receipt"` | Whether the pre-registered model release reproduces its scores (§1.1, re-scoring). |
+| `eligibility` | array | The names of the eligibility restrictions (§1.1), reference strings, distinct and sorted bytewise; empty when there is none. |
+| `limits` | object | `{unclassifiable, lost_draws}`, counts: the most unclassifiable units and unreconciled lost draws the attempt may have (§1.1, §1.6). |
 | `interim_rule` | `"own_rule"` \| `"follow_model"` \| `"escalate"` \| `"refuse"` | The rule the attempt's ordinary records were decided under. Its parameters are in the configuration. |
 | `label_horizon_days` | integer | 1 to 3650. |
-| `no_news_rule` | `{label}` \| null | `label` is one of `options`: a record with no outcome by its horizon takes it. Null: such a record counts as an error. |
+| `no_news_rule` | `{label}` \| null | `label` is one of `options`: a unit with no outcome by its horizon takes it, as §1.1 allows. Null: such a unit counts as an error. |
 | `min_weekly_cycles` | integer | 1 to 520: `window` spans at least this many weeks. |
 | `ttl_days` | integer | 1 to 3650 (§2.1, `expires_at`). |
-| `stopping_rule` | `"every_class_crosses"` | The attempt stops, and the certificate is issued, at the first record at which every class has crossed, once `min_weekly_cycles` and the label horizon allow. Ville's inequality holds at any stopping time, so the stop does not change the statement. |
+| `stopping_rule` | `"every_class_crosses"` | The attempt stops at the first mature unit at which every class has crossed, once `min_weekly_cycles` allows (§1.6). Ville's inequality holds at any stopping time, so the stop does not change the statement. |
 
 ### 2.4 `sequential.record_range`
 
 | Field | Type | Meaning |
 |---|---|---|
-| `cutoff` | timestamp | Outcomes were read up to this time. Every decided record's horizon has passed: `window.end` + `label_horizon_days` days ≤ `cutoff`. |
-| `revision_from`, `revision_to` | integer | The decisions document revisions the decided records were decided under, first and last; 0 ≤ `revision_from` ≤ `revision_to` < 2⁵³. |
-| `first`, `last` | record reference | The first and last decided records. The post-certification monitor continues from the record after `last`. |
-| `decided` | integer | The decided records: equal to `n`. |
-| `tested` | integer | The tested records: the sum of `results[].n`. |
+| `cutoff` | timestamp | Outcomes were read up to this time. Every tested unit's horizon has passed: `window.end` + `W` (0 under `ground_truth`) + `label_horizon_days` days ≤ `cutoff`. Always a time, never a store revision. |
+| `revision_from`, `revision_to` | count | The decisions document revisions the decided records were decided under, first and last; `revision_from` ≤ `revision_to`. |
+| `first`, `last` | record reference | The first decided record and the stopping unit's first record (§1.6). The post-certification monitor continues from the record after `last`. |
+| `decided` | count | The decided records: equal to `n`. |
+| `tested` | count | The tested units, each unclassifiable unit counted once. |
+| `outcome_source` | object \| null | Where the outcomes were read, for a holder of the store: `{table, snapshot_id}`, `table` 1 to 256 characters of `A-Z a-z 0-9 . _ : / -`, `snapshot_id` a decimal integer (optionally negative) of 1 to 19 digits. It locates; it is not authoritative (the record references and `data_hash` are), and the store may expire or erase what it located, so the evidence pack keeps the extract. Null when not given. |
 
 ### 2.5 `sequential.labels`
 
-Counts over the **tested** records. Each group sums to `record_range.tested`.
+Counts over the **tested units**. Each group sums to `record_range.tested`.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `basis` | `{ground_truth, action_conditional, decider_choice}` | How each tested record's label was obtained. `decider_choice` is always 0 (§1.1). Under `basis` `ground_truth`, `action_conditional` is 0. A `no_news` or `missing_as_error` record counts under the counting basis's own kind (§1.1). |
-| `resolution` | `{observed, no_news, missing_as_error}` | How each was resolved at its horizon. `no_news` is 0 when `no_news_rule` is null; `missing_as_error` is 0 when it is not. |
+| `basis` | `{ground_truth, action_conditional, decider_choice}` | How each tested unit's label was obtained. `decider_choice` is always 0 (§1.1). Under `basis` `ground_truth`, `action_conditional` is 0. A `no_news`, `missing_as_error` or `not_executed` unit counts under the counting basis's own kind (§1.1). |
+| `resolution` | `{observed, no_news, missing_as_error, not_executed}` | How each was resolved at its horizon. `no_news` is 0 when `no_news_rule` is null; `not_executed` is 0 under `ground_truth`. |
 
-### 2.6 Checks beyond the schema
+### 2.6 `sequential.reconciliation`
+
+| Field | Type | Meaning |
+|---|---|---|
+| `health_digest` | digest | Of the attempt-health artifact in the evidence pack (§1.6). |
+| `draws` | `{answered, sealed, unsealed, lost}` | Counts over the attempt range (§1.6): selected draws the decision service answered, those sealed, those never sealed (`answered` = `sealed` + `unsealed`), and unreconciled lost draws (at most `limits.lost_draws`). All 0 under `ground_truth`. |
+| `unclassifiable` | count | Unclassifiable tested units (§1.1), at most `limits.unclassifiable`. |
+| `tail` | `{decided, selected, status}` | The tail (§1.6): the records, decided before enrollment close, of the units whose first record is after the stop; the selected units whose first record is in the tail; a status count of those units by their first record's status, summing to `selected`. `selected` is 0 under `ground_truth`. |
+
+### 2.7 Checks beyond the schema
 
 As v1.5 (§2: tenant and signer, and every v1.4 check, with the automated block as in §2.1), plus:
 
@@ -270,43 +427,72 @@ As v1.5 (§2: tenant and signer, and every v1.4 check, with the automated block 
 - `classes`: for `none`, `field` null and `values` empty; for `option`, `field` null and `values` equal to
   `automate_options`; for `segment`, `field` non-empty and `values` non-empty, distinct, non-empty strings, sorted
   bytewise.
+- The pre-registration's ranges (§2.3); `no_news_rule.label` is one of `options`; `eligibility` distinct and sorted
+  bytewise.
+- **Exploration.** Under `exploration`: `exploration` not null; `exploration_rate` a whole number of basis points
+  (§2.3); `resolution_window_hours` not null and at most 24 · `label_horizon_days`; `salt` not null; and
+  `salt_commitment` = `sha256:` + hex SHA-256(`"seam.gate.explore.v1"` ‖ `0x0A` ‖ *salt*) (§1.7). Under
+  `ground_truth`: `exploration` and `resolution_window_hours` null.
 - `results`: one entry per class, in order, each `value` the class's (null for `none`); 0 ≤ `errors` ≤ `n` ≤ 10⁹;
-  each `delta` equal to `delta` ÷ `K` (one IEEE-754 division); and **every class crosses** (§1.3).
-- `record_range`: `decided` = `n`; `tested` = Σ `results[].n` = `audit.n`; `revision_from` ≤ `revision_to`;
-  `window.end` + `label_horizon_days` days ≤ `cutoff` ≤ `fitted_at`; `sealed_at` ≤ `window.start`; `window.end` −
-  `window.start` ≥ 7 · `min_weekly_cycles` days.
-- `labels`: each group sums to `tested`; `decider_choice` = 0; `action_conditional` = 0 under `ground_truth`; the
-  no-news and missing counts as §2.5.
-- `no_news_rule.label` is one of `options`; `exploration_rate` as §2.3; `audit` as §2.1 for the basis.
+  each `delta` equal to `delta` ÷ `K` (one IEEE-754 division); each `status` summing to `n`; each `rescored` at most
+  `n`, and 0 when `model_verification` is `receipt`; and **every class crosses** (§1.3).
+- `reconciliation`: `unclassifiable` ≤ `limits.unclassifiable` and at most every class's `errors`; `draws.answered` =
+  `draws.sealed` + `draws.unsealed`; `draws.lost` ≤ `limits.lost_draws`; each `tail.status` sums to `tail.selected`.
+- `record_range`: `decided` = `n`; `tested` = `audit.n`; Σ `results[].n` = `tested` + (`K` − 1) · `unclassifiable`;
+  `revision_from` ≤ `revision_to`; `window.end` + `W` + `label_horizon_days` days ≤ `cutoff` ≤ `fitted_at`;
+  `sealed_at` ≤ `window.start`; `window.end` − `window.start` ≥ 7 · `min_weekly_cycles` days.
+- `labels`: each group sums to `tested`; `decider_choice` = 0; `action_conditional` = 0 under `ground_truth`; `no_news`
+  = 0 when `no_news_rule` is null.
+- Under `ground_truth`: every `explore_refused` and `explore_prepared` status count is 0; `not_executed` = 0; every
+  `draws` count and `tail.selected` are 0.
+- `audit` as §2.1 for the basis.
 - `expires_at` = `cutoff` + `ttl_days` days, exactly.
 - A v1.6 certificate without `sequential` is refused; a v1 to v1.5 certificate with it is refused as having an
   unknown field.
 
 ## 3. Canonical form and signature
 
-v1.5 §3 applies, with the v1.6 context string. A v1.6 signature is Ed25519, verified strictly as in v1.2 §3, over:
+v1.5 §3 applies, with the v1.6 signed message. A v1.6 signature is Ed25519, verified strictly as in v1.2 §3, over the
+**fixed-size** message:
 
 ```
-"decision-cert/certificate.v1.6" || 0x0A || tenant || 0x0A || JCS(certificate without signature)
+"decision-cert/certificate.v1.6" || 0x0A || tenant || 0x0A || SHA-256(JCS(certificate without signature))
 ```
 
-built with the tenant the verifier expects. A v1.6 signature never verifies as a v1.5 one, or the reverse, even under
-one key.
+where SHA-256(…) is the 32 raw digest bytes. The message is at most 192 bytes, whatever the certificate's size.
 
-**Signing stays as in v1.5.** Both signer modes remain. The lifecycle signs with the tenant's own key held by the
-control plane's hosted signing service (per-tenant KMS): such a certificate is `signer.mode` `hosted`; `signer.host`
-is the signing service's own key id; `signer_key_id` is the id of the tenant's Ed25519 public key, computed as in
-v1 §2 from the public key the KMS key exposes. The KMS key's resource name, its version and its rotation belong in
-the tenant's key set ([K1](../docs/design/k1-key-revocation-rotation.md)), never in the certificate. The signed bytes
-are passed to the key whole (pure Ed25519, no pre-hash); a signing service that cannot sign a message of this size
-cannot sign v1.6.
+- It is signed by **pure** Ed25519 (RFC 8032 Ed25519, not Ed25519ph): the whole message is passed to the key. A
+  key-management service's pre-hash mode is a different algorithm and is never used in its place.
+- **The context string** separates the versions, as in v1.5: a v1.6 signature never verifies as a v1.5 one, or the
+  reverse, even under one key, and never as any earlier version's.
+- **The tenant** appears in the prefix and inside the digested JCS, as in v1.5. The verifier builds the prefix from the
+  tenant **it expects**, never from the certificate.
+- The digest is computed by the verifier from the certificate it was given, so the signature covers every field, as
+  in v1.5.
+- `certificate_id` is unchanged (ERRATA, 2026-11-15): over the whole signed certificate.
+
+**Why a fixed-size message.** v1.5 signs the whole tenant-prefixed document. A v1.6 certificate is several kilobytes,
+and the lifecycle signs it with the tenant's own key held in a key-management service, whose raw-message signing has a
+size limit (AWS KMS `Sign` with `MessageType: RAW` takes at most 4,096 bytes). A digest keeps the message small for
+every certificate, under pure Ed25519.
+
+**Supported signers.** A key-management service signs a v1.6 certificate when it offers pure Ed25519 over a raw
+message: AWS KMS (`ED25519_SHA_512` with `MessageType: RAW`) and Google Cloud KMS. A service that offers no Ed25519
+algorithm cannot sign v1.6. The supported set is checked with real signatures through the Rust, Python and WebAssembly
+verifiers before the freeze.
+
+**The signer.** Both v1.5 signer modes remain. The lifecycle signs with the tenant's own key held by the control
+plane's hosted signing service (per-tenant KMS): such a certificate is `signer.mode` `hosted`; `signer.host` is the
+signing service's own key id; `signer_key_id` is the id of the tenant's Ed25519 public key, computed as in v1 §2 from
+the public key the KMS key exposes. The KMS key's resource name, its version and its rotation belong in the tenant's key
+set ([K1](../docs/design/k1-key-revocation-rotation.md)), never in the certificate.
 
 ## 4. How a consumer uses it
 
 A consumer verifies a v1.6 certificate **for an expected tenant, flow and environment**: `verify_sequential` in the
-crate and the Python package. `verify_for_tenant` refuses a v1.6 certificate, so a consumer that only upgrades the
-library never accepts one by accident. The verifier runs the schema, §2.6, v1.5's checks 1 to 4 (with the v1.6 signed
-bytes), and then refuses the certificate when:
+crate and the Python package, `verifySequentialDocument` in the WebAssembly build. `verify_for_tenant` refuses a v1.6
+certificate, so a consumer that only upgrades the library never accepts one by accident. The verifier runs the schema,
+§2.7, v1.5's checks 1 to 4 (with the v1.6 signed message), and then refuses the certificate when:
 
 5. **Flow.** `sequential.flow` differs, byte for byte, from the expected flow.
 6. **Environment.** `sequential.env` differs from the expected environment.
@@ -314,25 +500,37 @@ bytes), and then refuses the certificate when:
 v1.5 §4 applies after these (the domain, decision, options, map, threshold, `cannot_tell_above` and expiry). In
 addition, a consumer that automates under a v1.6 certificate:
 
-- automates a case only when the model answers it at `abstain_below`, its top option is in `automate_options` **and
-  its class is listed** in `sequential.preregistration.classes` (for `segment`, the case's segment value is one of
-  `values`). A case of an unlisted class is never automated under the certificate.
+- automates a case only when the model answers it at `abstain_below`, its top option is in `automate_options`, it
+  meets every `eligibility` restriction **and its class is listed** in `sequential.preregistration.classes` (for
+  `segment`, the case's segment value is one of `values`). A case of an unlisted class or an ineligible case is never
+  automated under the certificate.
+- never limits automation under the certificate by a rule that depends on earlier traffic (a daily cap). A volume
+  limit thins units by a hash of the unit, independent of the case and of earlier traffic, so the automated set stays a
+  random subset of the measured region.
 - holds the certificate's `attempt`, `preregistration.digest` and `record_range` with each decision it makes under
   it, so the decision can be traced to the measurement.
 - refuses a certificate whose `preregistration.digest` is not the digest of the pre-registration it sealed, when it
   holds that pre-registration (the control plane does).
 
+A record holder recomputes a record's draw with `explore_bucket(salt, experiment_id, unit)` (crate and package) and
+checks it against the record's `exploration` flag in the `data_hash` rows.
+
 ## 5. What a certificate does not claim
 
 v1.5 §5 applies in full. In addition:
 
-- **Records unlike the attempt's.** The statement covers the attempt's tested records under §1.2's assumption.
-  Later records are watched by the post-certification monitor, a separate test, not by this certificate.
-- **Untested regions.** Nothing about cases the model does not automate, cases of an unlisted class or, under
-  `exploration`, any claim beyond what the random slice measured.
+- **Cases unlike the attempt's.** The statement covers the attempt's tested units under §1.2's assumption, a
+  historical quantity. Later cases are watched by the post-certification monitor, a separate test, not by this
+  certificate.
+- **Untested regions.** Nothing about cases the model does not automate, ineligible cases, cases of an unlisted class
+  or, under `exploration`, any claim beyond what the random slice measured.
 - **Label quality.** An `action_conditional` or `no_news` label is the outcome observed through the action taken.
   The certificate states how many labels of each kind were used; it says nothing about how well they reflect the
   truth.
+- **Completeness beyond reconciliation.** `data_hash` covers the records supplied. Completeness rests on the
+  reconciliation against the sealed record chain and the decision service's draw records (§1.6), under the trust of
+  §1.4: not on the certificate alone.
+- **Resistance to a malicious decision service, sealing system or operator** (§1.4).
 - **The pre-registration's content.** A certificate verifier checks the cited values against the certificate, not
   against the sealed document; only its holder can.
 - **Expiry** is a prompt to re-measure, not a statement that the measured error held until then.
@@ -341,28 +539,47 @@ v1.5 §5 applies in full. In addition:
 
 v1.5 §6, unchanged.
 
+## 7. Counting vectors
+
+[`fixtures/v1.6-counting/`](../fixtures/v1.6-counting/) holds vectors of the counting rules of §1.1 and §1.6: each one
+an attempt's records (status, unit, scores, execution confirmation, outcome) and the expected per-unit resolution and
+counts, or the expected refusal. They come from the reference counter (`decision_cert.issue.sequential`) and are never
+hand-edited. Every vector's draw is computed with §1.7's formula from its revealed salt, and
+`explore_bucket` is checked against the bucket golden vectors the draw shares with the sealing system's experiments.
+
 ## Changes from v1.5
 
 - The method `confidence_sequence` and the risk `automated_error`: an anytime-valid test supermartingale per class,
   the grid mixture of §1.3, with a normative recipe in IEEE-754 basic arithmetic.
 - Classes `none`, `option`, `segment`, pre-registered, with `δ_c` = `delta` ÷ `K` (§1.5).
+- The counting rules: units, the resolution window, `not_executed`, re-scoring, unclassifiable units, eligibility
+  (§1.1); attempt close, the tail and reconciliation (§1.6); the exploration draw's commitment and reveal (§1.7).
 - The `sequential` block: `flow`, `env`, `attempt`, the pre-registration citation, the record range, the label
-  counts and the per-class results (§2.2 to §2.5).
+  counts, the reconciliation and the per-class results (§2.2 to §2.6).
 - Fixed values and v1.6 meanings for the v1.5 fields, `expires_at` from the outcome cutoff, and `data_hash` rows over
   every decided record (§2.1).
-- The v1.6 signed bytes' context string (§3); the per-tenant hosted key's place (§3).
-- `verify_sequential` with checks 5 and 6; `verify_for_tenant` refuses v1.6 (§4).
+- The fixed-size signed message under pure Ed25519 (§3); the per-tenant hosted key's place (§3).
+- `verify_sequential` with checks 5 and 6; `verify_for_tenant` refuses v1.6 (§4); `explore_bucket` (§4).
 - `spec` is `decision-certificate.v1.6`.
+- Transparency-log inclusion (`decision-cert-inclusion.v1`) is unchanged: its leaves cover v1 to v1.5, and a v1.6
+  certificate is not a leaf of that sidecar. Logging v1.6 certificates is a later sidecar version.
 
-## For the owner's review
+## Owner review
 
-These choices are the format's one-way doors; each has a recorded reason in [`DECISIONS.md`](../DECISIONS.md).
+The owner accepted these choices on 2026-11-29; each has a recorded reason in [`DECISIONS.md`](../DECISIONS.md).
 
 1. **Classes** are `none`, `option` (the model's top option) or `segment`, not the true label: over the automated
    region a label class is degenerate (with `automate_options` a subset, every automated record of the other label is
    an error). Label-conditional bounds would be a later `spec`.
 2. **Counting basis**: `exploration` or `ground_truth`. Counting the `follow_model` region's records is not in v1.6:
-   its caps select the records.
-3. **Delta split**: `delta` ÷ `K`, as the design says; conservative by ln K for the conjunction.
+   its caps and the agent's choices select the records. Daily caps count as non-executed draws (§1.6).
+3. **Delta split**: `delta` ÷ `K`; conservative by ln K for the conjunction.
 4. **Expiry** from the outcome cutoff plus a pre-registered TTL.
-5. **Pure Ed25519 over the whole message**: to confirm against the per-tenant KMS signer's message-size limit.
+5. **The signed message** is the fixed-size digest form of §3, under pure Ed25519.
+
+Before the freeze:
+
+- the independent statistics review of the rules marked **(review)** in §1.1 and §1.6, whose findings are folded into
+  this text;
+- the signing check of §3 with real AWS and Google Cloud KMS signatures through the three verifiers;
+- the owner's approval of the format.

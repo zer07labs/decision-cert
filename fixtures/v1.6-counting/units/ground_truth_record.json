@@ -1,0 +1,120 @@
+{
+ "name": "ground_truth_record",
+ "rule": "under ground_truth every automated record is its own tested unit",
+ "attempt": {
+  "basis": "ground_truth",
+  "experiment_id": null,
+  "salt": null,
+  "salt_commitment": null,
+  "rate_bp": null,
+  "unit_source": null,
+  "resolution_window_hours": null,
+  "label_horizon_days": 30,
+  "no_news_label": null,
+  "model_verification": "recompute",
+  "options": [
+   "approve",
+   "decline"
+  ],
+  "automate_options": [
+   "approve"
+  ],
+  "abstain_below": 0.9,
+  "classes": {
+   "by": "none",
+   "field": null,
+   "values": []
+  },
+  "eligibility": {},
+  "limits": {
+   "unclassifiable": 3,
+   "lost_draws": 0
+  },
+  "alpha": 0.05,
+  "delta": 0.05,
+  "min_weekly_cycles": 1,
+  "cutoff": "2027-10-06T00:00:00Z",
+  "enrollment_close": "2026-10-31T00:00:00Z",
+  "draws": [],
+  "lost_draws": 0
+ },
+ "records": [
+  {
+   "record": "decision-api:sha256:628b49d96dcde97a430dd4f597705899e09a968f793491e4b704cae33a40dc02",
+   "decision_id": "dec:bank-a:loan-intake:g1",
+   "decided_at": "2026-09-01T01:00:00Z",
+   "unit_digest": null,
+   "unit_ref": null,
+   "status": "answered",
+   "explore": null,
+   "action": "approve",
+   "scores": [
+    0.97,
+    0.03
+   ],
+   "rescore": null,
+   "confirmed_at": "2026-09-01T02:00:00Z",
+   "outcome": {
+    "label": "approve",
+    "at": "2026-09-06T01:00:00Z",
+    "basis": "ground_truth"
+   },
+   "case_digest": "sha256:91b86793afcf6be6cfc81cdb9ea99a1e7e4338be46c0eeca271444f96221ffe9",
+   "amount": 1200
+  },
+  {
+   "record": "decision-api:sha256:c44474038d459e40e4714afefa7bf8dae9f9834b22f5e8ec1dd434ecb62b512e",
+   "decision_id": "dec:bank-a:loan-intake:g2",
+   "decided_at": "2026-09-01T02:00:00Z",
+   "unit_digest": null,
+   "unit_ref": null,
+   "status": "answered",
+   "explore": null,
+   "action": "approve",
+   "scores": [
+    0.97,
+    0.03
+   ],
+   "rescore": null,
+   "confirmed_at": "2026-09-01T03:00:00Z",
+   "outcome": {
+    "label": "decline",
+    "at": "2026-09-06T02:00:00Z",
+    "basis": "ground_truth"
+   },
+   "case_digest": "sha256:1aaf180fb73704ea0b2a36aa26c8e74ba9c45519e394e386c2ae34ea40280eab",
+   "amount": 1200
+  }
+ ],
+ "expect": {
+  "units": [
+   {
+    "unit": "decision-api:sha256:628b49d96dcde97a430dd4f597705899e09a968f793491e4b704cae33a40dc02",
+    "first": "decision-api:sha256:628b49d96dcde97a430dd4f597705899e09a968f793491e4b704cae33a40dc02",
+    "selected": false,
+    "tested": true,
+    "class": null,
+    "unclassifiable": false,
+    "rescored": false,
+    "resolution": "observed",
+    "error": false,
+    "executing": null,
+    "in_tail": false
+   },
+   {
+    "unit": "decision-api:sha256:c44474038d459e40e4714afefa7bf8dae9f9834b22f5e8ec1dd434ecb62b512e",
+    "first": "decision-api:sha256:c44474038d459e40e4714afefa7bf8dae9f9834b22f5e8ec1dd434ecb62b512e",
+    "selected": false,
+    "tested": true,
+    "class": null,
+    "unclassifiable": false,
+    "rescored": false,
+    "resolution": "observed",
+    "error": true,
+    "executing": null,
+    "in_tail": false
+   }
+  ],
+  "post_close": 0
+ }
+}
