@@ -1,7 +1,7 @@
 # Plan: decision-certificate.v1.6 (sequential, anytime-valid certificate)
 
 Wave L0.5 of the decision-lifecycle plan. Brief: the leader's L0.5 decision-cert brief. Design of record:
-`seam/docs/design/decision-lifecycle.md` (seam#312), §3 T4/T6, §3.1, §8.3, §9.
+the upstream decision-lifecycle design, §3 T4/T6, §3.1, §8.3, §9.
 
 **One-way door.** v1.6 is a signed format. The PR is opened, CI green, ready for review, and **not merged, tagged or
 published** until the owner approves the format.

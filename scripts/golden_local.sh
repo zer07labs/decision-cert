@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Seam golden byte-identity gate, layer 1 (the hub's golden-gate.yml runs layer 2, across repos). CI job golden-local.
+# Golden byte-identity gate, layer 1 (the hub's golden-gate.yml runs layer 2, across repos). CI job golden-local.
 #
 # Runs the hub's command on the vendored slice (contract/golden-manifest.json, a byte copy of the hub's
 # contract/slices/decision-cert.json), then fails closed where golden_gate.py alone would pass: it requires one

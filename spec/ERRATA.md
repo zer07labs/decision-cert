@@ -82,8 +82,8 @@ Concerns: §3 (canonical form and signature), and every later version, which inh
 Kind: clarification
 `certificate_id` = `"sha256:"` + lowercase hex SHA-256 of the RFC 8785 (JCS) bytes of the whole signed
 certificate, `signature` included. This derivation is frozen: no later version of this spec changes it.
-Consumers name a certificate by it, among them the certificate trailer Seam's sealed decision records are
-designed to carry. A different identity would need a new key under a new name, never a change to this
+Consumers name a certificate by it, among them the certificate trailer that a consumer's sealed decision
+records are designed to carry. A different identity would need a new key under a new name, never a change to this
 one. The reference implementations are `certificate_id` in the Rust crate (`rust/src/lib.rs:381`) and in
 the Python verifier (`python/src/decision_cert/_verify.py:595`). Each conformance fixture's
 `certificate_id` field fixes the expected value (`docs/conformance.md`, rule 2).

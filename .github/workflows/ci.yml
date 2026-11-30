@@ -378,7 +378,7 @@ jobs:
           bash -c "${line//\/main\//\/$REF\/}"
 
   golden-local:
-    # Seam golden byte-identity gate, layer 1: this repo's hub-pinned goldens vs the pins in the vendored slice
+    # Golden byte-identity gate, layer 1: this repo's hub-pinned goldens vs the pins in the vendored slice
     # (contract/golden-manifest.json, a byte copy of the hub's contract/slices/decision-cert.json). Zero auth, stdlib python.
     # The hub's golden-gate.yml runs layer 2 (cross-repo). Fails closed on an unchecked copy: scripts/golden_local.sh.
     runs-on: blacksmith-4vcpu-ubuntu-2404
