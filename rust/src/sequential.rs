@@ -64,11 +64,16 @@ pub struct Preregistration {
     pub model_verification: String,
     pub eligibility: Vec<String>,
     pub limits: Limits,
+    pub fidelity_sample: u64,
     pub interim_rule: String,
     pub label_horizon_days: u32,
+    pub adjudication_days: u32,
     #[serde(deserialize_with = "nullable")]
     pub no_news_rule: Option<NoNewsRule>,
     pub min_weekly_cycles: u32,
+    pub max_window_days: u32,
+    pub pause_budget: Pauses,
+    pub tail_level: f64,
     pub ttl_days: u32,
     pub stopping_rule: String,
 }
@@ -93,6 +98,17 @@ pub struct Exploration {
 pub struct Limits {
     pub unclassifiable: u64,
     pub lost_draws: u64,
+    pub duplicates: u64,
+    pub pre_known: u64,
+    pub erased: u64,
+}
+
+/// A number of pauses and their total seconds (spec v1.6 §2.3 `pause_budget`, §2.6 `pauses`).
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Pauses {
+    pub count: u64,
+    pub seconds: u64,
 }
 
 /// How records are put in classes (spec v1.6 §1.5): `none`, `option` or `segment`.
@@ -110,6 +126,7 @@ pub struct Classes {
 #[serde(deny_unknown_fields)]
 pub struct NoNewsRule {
     pub label: String,
+    pub observable_options: Vec<String>,
 }
 
 /// The records the certificate was computed over (spec v1.6 §2.4).
@@ -141,6 +158,8 @@ pub struct OutcomeSource {
 pub struct Labels {
     pub basis: LabelBasis,
     pub resolution: LabelResolution,
+    pub contested: u64,
+    pub adjudicated: u64,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -168,6 +187,12 @@ pub struct Reconciliation {
     pub health_digest: String,
     pub draws: Draws,
     pub unclassifiable: u64,
+    pub duplicates: u64,
+    pub pre_known: u64,
+    pub erased: u64,
+    pub rescored_untested: u64,
+    pub fidelity_checked: u64,
+    pub pauses: Pauses,
     pub tail: Tail,
 }
 
@@ -186,6 +211,8 @@ pub struct Tail {
     pub decided: u64,
     pub selected: u64,
     pub status: StatusCount,
+    pub resolved: u64,
+    pub errors: u64,
 }
 
 /// Units by their first record's sealed status (spec v1.6 §2.2), fields in [`STATUSES`] order.
@@ -231,6 +258,7 @@ pub struct ClassResult {
     pub errors: u64,
     pub delta: f64,
     pub status: StatusCount,
+    pub unsealed: u64,
     pub rescored: u64,
 }
 
@@ -273,6 +301,22 @@ fn pow(base: f64, mut exp: u64) -> Scaled {
     r
 }
 
+/// Recipe step 3: the terms aligned to the largest exponent and added in order.
+fn sum(terms: &[Scaled]) -> Scaled {
+    let top = terms.iter().map(|t| t.k).max().unwrap_or(0);
+    let mut total = 0.0;
+    for t in terms {
+        let (mut m, mut k) = (t.m, t.k);
+        // m is 0 after at most 18 steps and stays 0: stopping there gives the same bits (spec §1.3, step 3)
+        while k < top && m != 0.0 {
+            m *= DOWN;
+            k += 64;
+        }
+        total += m;
+    }
+    norm(total, top)
+}
+
 /// 19 · E_n, scaled (recipe steps 2 and 3).
 fn mixture(n: u64, errors: u64, alpha: f64) -> Scaled {
     let den = 1.0 - alpha;
@@ -285,18 +329,24 @@ fn mixture(n: u64, errors: u64, alpha: f64) -> Scaled {
             mul(pow(r, errors), pow(b, n - errors))
         })
         .collect();
-    let top = terms.iter().map(|t| t.k).max().unwrap_or(0);
-    let mut total = 0.0;
-    for t in &terms {
-        let (mut m, mut k) = (t.m, t.k);
-        // m is 0 after at most 18 steps and stays 0: stopping there gives the same bits (spec §1.3, step 3)
-        while k < top && m != 0.0 {
-            m *= DOWN;
-            k += 64;
-        }
-        total += m;
-    }
-    norm(total, top)
+    sum(&terms)
+}
+
+/// 19 · M, the tail monitor's mixture, scaled: `q'_j = alpha + (1 - alpha) j / 20` (spec v1.6 §1.3).
+fn tail_mixture(n: u64, errors: u64, alpha: f64) -> Scaled {
+    let terms: Vec<Scaled> = (1..GRID)
+        .map(|j| {
+            let r = (alpha + ((1.0 - alpha) * f64::from(j)) / f64::from(GRID)) / alpha;
+            let b = f64::from(GRID - j) / f64::from(GRID);
+            mul(pow(r, errors), pow(b, n - errors))
+        })
+        .collect();
+    sum(&terms)
+}
+
+fn at_least(s: Scaled, level: f64) -> bool {
+    let t = norm(f64::from(GRID - 1) / level, 0);
+    s.k > t.k || (s.k == t.k && s.m >= t.m)
 }
 
 /// Whether a class with `n` tested records and `errors` errors crossed at level `delta_c`: its
@@ -308,9 +358,18 @@ pub fn crossed(n: u64, errors: u64, alpha: f64, delta_c: f64) -> Option<bool> {
     if errors > n || n > MAX_TESTED || !open(alpha) || !open(delta_c) {
         return None;
     }
-    let s = mixture(n, errors, alpha);
-    let t = norm(f64::from(GRID - 1) / delta_c, 0);
-    Some(s.k > t.k || (s.k == t.k && s.m >= t.m))
+    Some(at_least(mixture(n, errors, alpha), delta_c))
+}
+
+/// Whether the tail monitor trips on `n` resolved tail units with `errors` errors at `level`: its
+/// mirrored grid mixture is at least `1 / level` (spec v1.6 §1.3). None when the inputs are out of
+/// range (`errors <= n <= 2^53 - 1`, `alpha` and `level` in (0, 1)).
+pub fn tail_trips(n: u64, errors: u64, alpha: f64, level: f64) -> Option<bool> {
+    let open = |x: f64| x > 0.0 && x < 1.0;
+    if errors > n || n > MAX_COUNT || !open(alpha) || !open(level) {
+        return None;
+    }
+    Some(at_least(tail_mixture(n, errors, alpha), level))
 }
 
 /// The salt commitment's domain-separation prefix (spec v1.6 §1.7).
@@ -516,6 +575,29 @@ pub(crate) fn check(c: &Certificate) -> Result<(), CertError> {
     {
         return bad("preregistration out of range: basis and exploration_rate, interim_rule, stopping_rule, model_verification, label_horizon_days, ttl_days, min_weekly_cycles, a no_news_rule label that is not an option, eligibility not distinct reference strings sorted bytewise, or limits above 2^53 - 1");
     }
+    let obs: &[String] = p
+        .no_news_rule
+        .as_ref()
+        .map_or(&[], |r| r.observable_options.as_slice());
+    let budget = &p.pause_budget;
+    let recompute = p.model_verification == "recompute";
+    if (p.no_news_rule.is_some() && (obs.is_empty() || !obs.iter().all(|o| c.options.contains(o))))
+        || !obs.windows(2).all(|w| w[0].as_bytes() < w[1].as_bytes())
+        || p.adjudication_days > 365
+        || !(7..=3650).contains(&p.max_window_days)
+        || u64::from(p.max_window_days) < 7 * u64::from(p.min_weekly_cycles)
+        || [lim.duplicates, lim.pre_known, lim.erased]
+            .iter()
+            .any(|&x| x > MAX_COUNT)
+        || budget.count > MAX_COUNT
+        || budget.seconds > MAX_COUNT
+        || p.fidelity_sample > MAX_COUNT
+        || (recompute && p.fidelity_sample < 1)
+        || (!recompute && p.fidelity_sample != 0)
+        || !(p.tail_level > 0.0 && p.tail_level < 1.0)
+    {
+        return bad("preregistration out of range: no_news_rule observable_options not distinct options sorted bytewise, adjudication_days, max_window_days (7 to 3650 and at least 7 min_weekly_cycles), limits or pause_budget above 2^53 - 1, fidelity_sample (at least 1 under recompute, 0 under receipt) or tail_level");
+    }
     // the exploration draw (§1.7)
     let w = p.resolution_window_hours;
     if exploring {
@@ -562,11 +644,12 @@ pub(crate) fn check(c: &Certificate) -> Result<(), CertError> {
         if r.errors > r.n
             || r.n > MAX_TESTED
             || r.delta != delta_c
-            || r.status.total() != u128::from(r.n)
+            || r.unsealed > r.n
+            || r.status.total() != u128::from(r.n - r.unsealed.min(r.n))
             || r.rescored > r.n
             || (p.model_verification == "receipt" && r.rescored != 0)
         {
-            return bad("each result has errors at most n, n at most 10^9, delta equal to delta / K, a status count summing to n, and rescored at most n (0 under a receipt release)");
+            return bad("each result has errors at most n, n at most 10^9, delta equal to delta / K, a status count summing to n - unsealed, and rescored at most n (0 under a receipt release)");
         }
         total += u128::from(r.n);
     }
@@ -580,16 +663,34 @@ pub(crate) fn check(c: &Certificate) -> Result<(), CertError> {
     }
     // reconciliation (§2.6)
     let (unclass, draws, tail) = (rec.unclassifiable, &rec.draws, &rec.tail);
+    let lost = draws.lost;
     if unclass > lim.unclassifiable
-        || s.results.iter().any(|r| unclass > r.errors)
+        || s.results
+            .iter()
+            .any(|r| u128::from(unclass) + u128::from(lost) > u128::from(r.errors))
+        || s.results.iter().any(|r| r.unsealed < lost)
         || u128::from(draws.answered) != u128::from(draws.sealed) + u128::from(draws.unsealed)
         || draws.answered > MAX_COUNT
-        || draws.lost > lim.lost_draws
+        || lost > lim.lost_draws
+        || rec.duplicates > lim.duplicates
+        || rec.pre_known > lim.pre_known
+        || rec.erased > lim.erased
+        || rec.rescored_untested > MAX_COUNT
+        || rec.fidelity_checked > p.fidelity_sample
+        || rec.fidelity_checked > c.n
+        || (!recompute && (rec.rescored_untested != 0 || rec.fidelity_checked != 0))
+        || rec.pauses.count > budget.count
+        || rec.pauses.seconds > budget.seconds
         || tail.decided > MAX_COUNT
         || tail.selected > MAX_COUNT
-        || tail.status.total() != u128::from(tail.selected)
+        || tail.status.total() > u128::from(tail.selected)
+        || tail.errors > tail.resolved
+        || tail.resolved > MAX_COUNT
     {
-        return bad("reconciliation: unclassifiable at most its limit and every class's errors, draws answered = sealed + unsealed, lost draws at most their limit, and the tail's status count summing to its selected units");
+        return bad("reconciliation: unclassifiable, duplicates, pre_known and erased at most their limits, unclassifiable plus lost draws at most every class's errors and lost draws at most every class's unsealed, draws answered = sealed + unsealed, lost draws at most their limit, rescored_untested and fidelity_checked 0 under receipt, fidelity_checked at most fidelity_sample and n, pauses within pause_budget, the tail's status count at most its selected units and its errors at most its resolved units");
+    }
+    if tail_trips(tail.resolved, tail.errors, c.alpha, p.tail_level) != Some(false) {
+        return bad("the tail monitor tripped on the tail's resolved units: issuance is refused (spec v1.6 §1.3, §1.6)");
     }
     // record range, labels, audit
     let rr = &s.record_range;
@@ -604,11 +705,13 @@ pub(crate) fn check(c: &Certificate) -> Result<(), CertError> {
     if rr.decided != c.n
         || c.audit.n != tested
         || tested > MAX_COUNT
-        || total != u128::from(tested) + (k - 1) * u128::from(unclass)
+        || rec.pre_known > tested
+        || rec.erased > tested
+        || total != u128::from(tested) + (k - 1) * (u128::from(unclass) + u128::from(lost))
         || rr.revision_from > rr.revision_to
         || rr.revision_to > MAX_COUNT
     {
-        return bad("record_range: decided equals n, tested equals audit.n, the results' n sum to tested plus (K - 1) unclassifiable, and revision_from at most revision_to");
+        return bad("record_range: decided equals n, tested equals audit.n and is at least pre_known and erased, the results' n sum to tested plus (K - 1) (unclassifiable + lost draws), and revision_from at most revision_to");
     }
     let lb = &s.labels.basis;
     let lr = &s.labels.resolution;
@@ -624,8 +727,11 @@ pub(crate) fn check(c: &Certificate) -> Result<(), CertError> {
         || lb.decider_choice != 0
         || (!exploring && lb.action_conditional != 0)
         || (p.no_news_rule.is_none() && lr.no_news != 0)
+        || s.labels.adjudicated > s.labels.contested
+        || s.labels.contested > tested
+        || s.labels.contested - s.labels.adjudicated.min(s.labels.contested) > lr.missing_as_error
     {
-        return bad("labels: each group sums to tested, decider_choice is 0, no action_conditional under ground_truth, and no no_news without a no-news rule");
+        return bad("labels: each group sums to tested, decider_choice is 0, no action_conditional under ground_truth, no no_news without a no-news rule, and adjudicated <= contested <= tested with the unadjudicated ones at most missing_as_error");
     }
     if !exploring
         && (lr.not_executed != 0
@@ -637,9 +743,10 @@ pub(crate) fn check(c: &Certificate) -> Result<(), CertError> {
             || [draws.answered, draws.sealed, draws.unsealed, draws.lost]
                 .iter()
                 .any(|&x| x != 0)
+            || s.results.iter().any(|r| r.unsealed != 0)
             || tail.selected != 0)
     {
-        return bad("under ground_truth: no not_executed, no explore_refused or explore_prepared units, no draws and no selected tail units");
+        return bad("under ground_truth: no not_executed, no explore_refused or explore_prepared units, no draws, no unsealed units and no selected tail units");
     }
     let audit_ok = if exploring {
         c.audit.mode == "sample" && c.audit.rate == rate && c.audit.propensity_logged
@@ -657,14 +764,17 @@ pub(crate) fn check(c: &Certificate) -> Result<(), CertError> {
     let fitted = timestamp(&c.fitted_at)?;
     let expires = timestamp(&c.expires_at)?;
     let wait = Duration::hours(i64::from(w.unwrap_or(0)))
-        + Duration::days(i64::from(p.label_horizon_days));
+        + Duration::days(i64::from(p.label_horizon_days) + i64::from(p.adjudication_days));
+    let span = end - start;
     if sealed > start
         || start > end
         || end + wait > cutoff
         || cutoff > fitted
-        || end - start < Duration::days(7 * i64::from(p.min_weekly_cycles))
+        || span < Duration::days(7 * i64::from(p.min_weekly_cycles))
+        || span > Duration::days(i64::from(p.max_window_days))
+        || i128::from(rec.pauses.seconds) > i128::from(span.whole_seconds())
     {
-        return bad("dates: sealed_at <= window.start <= window.end, window.end + resolution window + label_horizon_days <= cutoff <= fitted_at, and the window spans min_weekly_cycles weeks");
+        return bad("dates: sealed_at <= window.start <= window.end, window.end + resolution window + label_horizon_days + adjudication_days <= cutoff <= fitted_at, the window spans min_weekly_cycles weeks and at most max_window_days, and the paused seconds fit in it");
     }
     if expires != cutoff + Duration::days(i64::from(p.ttl_days)) {
         return bad("expires_at must be record_range.cutoff + ttl_days days");
@@ -697,6 +807,20 @@ mod tests {
             Some(false)
         );
         assert_eq!(crossed(MAX_TESTED, MAX_TESTED / 25, 0.05, 0.05), Some(true));
+    }
+
+    #[test]
+    fn the_tail_monitor_trips_where_exact_arithmetic_does() {
+        // the least error count that trips at alpha 0.05, level 0.01, from exact rational arithmetic
+        for (n, e) in [(20, 6), (50, 10), (120, 17), (500, 47)] {
+            assert_eq!(tail_trips(n, e, 0.05, 0.01), Some(true), "{n} {e}");
+            assert_eq!(tail_trips(n, e - 1, 0.05, 0.01), Some(false), "{n} {e}");
+        }
+        // no resolved units never trips; an error rate below alpha never trips
+        assert_eq!(tail_trips(0, 0, 0.05, 0.01), Some(false));
+        assert_eq!(tail_trips(1_000_000, 40_000, 0.05, 0.01), Some(false));
+        assert_eq!(tail_trips(5, 6, 0.05, 0.01), None);
+        assert_eq!(tail_trips(5, 0, 0.05, 1.0), None);
     }
 
     #[test]

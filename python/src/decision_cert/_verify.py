@@ -294,6 +294,7 @@ STATUSES = (
     "explore_prepared",
 )  # a record's sealed status (spec v1.6 §1.1), in the order of a status count (§2.2)
 _status_count = _struct("StatusCount", dict.fromkeys(STATUSES, _u64))
+_pauses = _struct("Pauses", {"count": _u64, "seconds": _u64})
 _sequential_block = _struct(
     "Sequential",
     {
@@ -325,11 +326,21 @@ _sequential_block = _struct(
                 "resolution_window_hours": _nullable(_u32),
                 "model_verification": _string,
                 "eligibility": _seq(_string),
-                "limits": _struct("Limits", {"unclassifiable": _u64, "lost_draws": _u64}),
+                "limits": _struct(
+                    "Limits",
+                    dict.fromkeys(("unclassifiable", "lost_draws", "duplicates", "pre_known", "erased"), _u64),
+                ),
+                "fidelity_sample": _u64,
                 "interim_rule": _string,
                 "label_horizon_days": _u32,
-                "no_news_rule": _nullable(_struct("NoNewsRule", {"label": _string})),
+                "adjudication_days": _u32,
+                "no_news_rule": _nullable(
+                    _struct("NoNewsRule", {"label": _string, "observable_options": _seq(_string)})
+                ),
                 "min_weekly_cycles": _u32,
+                "max_window_days": _u32,
+                "pause_budget": _pauses,
+                "tail_level": _f64,
                 "ttl_days": _u32,
                 "stopping_rule": _string,
             },
@@ -357,6 +368,8 @@ _sequential_block = _struct(
                     "LabelResolution",
                     {"observed": _u64, "no_news": _u64, "missing_as_error": _u64, "not_executed": _u64},
                 ),
+                "contested": _u64,
+                "adjudicated": _u64,
             },
         ),
         "reconciliation": _struct(
@@ -365,7 +378,22 @@ _sequential_block = _struct(
                 "health_digest": _string,
                 "draws": _struct("Draws", {"answered": _u64, "sealed": _u64, "unsealed": _u64, "lost": _u64}),
                 "unclassifiable": _u64,
-                "tail": _struct("Tail", {"decided": _u64, "selected": _u64, "status": _status_count}),
+                "duplicates": _u64,
+                "pre_known": _u64,
+                "erased": _u64,
+                "rescored_untested": _u64,
+                "fidelity_checked": _u64,
+                "pauses": _pauses,
+                "tail": _struct(
+                    "Tail",
+                    {
+                        "decided": _u64,
+                        "selected": _u64,
+                        "status": _status_count,
+                        "resolved": _u64,
+                        "errors": _u64,
+                    },
+                ),
             },
         ),
         "results": _seq(
@@ -377,6 +405,7 @@ _sequential_block = _struct(
                     "errors": _u64,
                     "delta": _f64,
                     "status": _status_count,
+                    "unsealed": _u64,
                     "rescored": _u64,
                 },
             )

@@ -44,7 +44,7 @@ pub mod sequential;
 
 pub use map::{confidence, probabilities, MAP_KINDS};
 pub use monitor::{bin_of, chi2_sf, shift_score, ShiftScore};
-pub use sequential::{explore_bucket, salt_commitment, Sequential};
+pub use sequential::{explore_bucket, salt_commitment, tail_trips, Sequential};
 /// The UTC time type of [`timestamp`], [`Verified::expires_at`] and [`Verified::is_expired`],
 /// re-exported so a caller need not depend on `time` to name it.
 pub use time::UtcDateTime;

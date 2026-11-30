@@ -87,7 +87,7 @@ from ._log import (
 from ._map import MAP_KINDS, confidence, probabilities
 from ._monitor import Histogram, ShiftScore, bin_of, chi2_sf, shift_score
 from ._pack import PACK_FORMAT, Check, Limits, PackError, PackReport, measured_cases_hash, verify_pack
-from ._sequential import crossed, explore_bucket, salt_commitment
+from ._sequential import crossed, explore_bucket, salt_commitment, tail_trips
 from ._verify import (
     ABSTAIN_ALL,
     SPEC,
@@ -210,6 +210,7 @@ __all__ = [
     "shift_score",
     "signed_bytes_v1_5",
     "signed_bytes_v1_6",
+    "tail_trips",
     "tenant_keys_from_json",
     "threshold_for",
     "timestamp",

@@ -865,7 +865,9 @@ def v16_base(
     result_rows = []
     for v, n, e in results:
         st, rescored = statuses(n)
-        result_rows.append({"value": v, "n": n, "errors": e, "delta": delta_c, "status": st, "rescored": rescored})
+        result_rows.append(
+            {"value": v, "n": n, "errors": e, "delta": delta_c, "status": st, "unsealed": 0, "rescored": rescored}
+        )
     tail_status = dict(STATUS_ZERO)
     if exploration:
         tail_status.update(answered=150, cap_exhausted=4, explore_refused=6)
@@ -893,11 +895,16 @@ def v16_base(
             "resolution_window_hours": V16_W if exploration else None,
             "model_verification": verification,
             "eligibility": ["max_amount"],
-            "limits": {"unclassifiable": 5, "lost_draws": 0},
+            "limits": {"unclassifiable": 5, "lost_draws": 0, "duplicates": 3, "pre_known": 2, "erased": 2},
+            "fidelity_sample": 50 if verification == "recompute" else 0,
             "interim_rule": "escalate",
             "label_horizon_days": V16_HORIZON,
-            "no_news_rule": None if rule is None else {"label": rule},
+            "adjudication_days": 0,
+            "no_news_rule": None if rule is None else {"label": rule, "observable_options": [options[0]]},
             "min_weekly_cycles": V16_CYCLES,
+            "max_window_days": 90,
+            "pause_budget": {"count": 2, "seconds": 86400},
+            "tail_level": 0.01,
             "ttl_days": V16_TTL,
             "stopping_rule": "every_class_crosses",
         },
@@ -919,6 +926,8 @@ def v16_base(
                 "missing_as_error": missing,
                 "not_executed": not_executed,
             },
+            "contested": 0,
+            "adjudicated": 0,
         },
         "reconciliation": {
             "health_digest": "sha256:" + hashlib.sha256(b"attempt-health artifact").hexdigest(),
@@ -926,7 +935,19 @@ def v16_base(
             if exploration
             else {"answered": 0, "sealed": 0, "unsealed": 0, "lost": 0},
             "unclassifiable": unclassifiable,
-            "tail": {"decided": 812, "selected": sum(tail_status.values()), "status": tail_status},
+            "duplicates": 1,
+            "pre_known": 0,
+            "erased": 0,
+            "rescored_untested": 1 if verification == "recompute" else 0,
+            "fidelity_checked": 50 if verification == "recompute" else 0,
+            "pauses": {"count": 1, "seconds": 3600},
+            "tail": {
+                "decided": 812,
+                "selected": sum(tail_status.values()),
+                "status": tail_status,
+                "resolved": 120 if exploration else 140,
+                "errors": 3,
+            },
         },
         "results": result_rows,
     }
@@ -1066,7 +1087,11 @@ def v16_fixtures() -> dict[str, dict[str, Any]]:
     edit("invalid_horizon_zero", prereg_msg, lambda c: pre(c).update(label_horizon_days=0))
     edit("invalid_ttl_above_limit", prereg_msg, lambda c: pre(c).update(ttl_days=3651))
     edit("invalid_cycles_zero", prereg_msg, lambda c: pre(c).update(min_weekly_cycles=0))
-    edit("invalid_no_news_label_not_an_option", prereg_msg, lambda c: pre(c).update(no_news_rule={"label": "maybe"}))
+    edit(
+        "invalid_no_news_label_not_an_option",
+        prereg_msg,
+        lambda c: pre(c).update(no_news_rule={"label": "maybe", "observable_options": ["yes"]}),
+    )
     results_msg = "results must have one entry per pre-registered class, in order"
     edit("invalid_results_order", results_msg, lambda c: seq(c)["results"].reverse(), base=seg)
     edit("invalid_results_missing_class", results_msg, lambda c: seq(c)["results"].pop(), base=seg)
@@ -1207,7 +1232,8 @@ def v16_fixtures() -> dict[str, dict[str, Any]]:
     def rec(c: dict[str, Any]) -> Any:
         return c["sequential"]["reconciliation"]
 
-    rec_msg = "reconciliation: unclassifiable at most its limit"
+    gt_msg = gt_msg_early = "under ground_truth: no not_executed"
+    rec_msg = "reconciliation: unclassifiable, duplicates, pre_known and erased at most their limits"
     u_base = v16_base(unclassified, by="segment", field="region", unclassifiable=2)
     edit(
         "invalid_unclassifiable_above_limit",
@@ -1223,7 +1249,112 @@ def v16_fixtures() -> dict[str, dict[str, Any]]:
     )
     edit("invalid_draws_sum", rec_msg, lambda c: rec(c)["draws"].update(unsealed=10))
     edit("invalid_lost_draws_above_limit", rec_msg, lambda c: rec(c)["draws"].update(lost=1))
-    edit("invalid_tail_status_sum", rec_msg, lambda c: rec(c)["tail"].update(selected=161))
+    edit("invalid_tail_status_sum", rec_msg, lambda c: rec(c)["tail"].update(selected=159))
+    # the statistics review's fields (spec v1.6 §1.1, §1.3, §1.6, §2.3, §2.5, §2.6)
+    edit("invalid_duplicates_above_limit", rec_msg, lambda c: rec(c).update(duplicates=4))
+    edit("invalid_pre_known_above_limit", rec_msg, lambda c: rec(c).update(pre_known=3))
+    edit("invalid_erased_above_limit", rec_msg, lambda c: rec(c).update(erased=3))
+    edit("invalid_pauses_above_budget_count", rec_msg, lambda c: rec(c)["pauses"].update(count=3))
+    edit("invalid_pauses_above_budget_seconds", rec_msg, lambda c: rec(c)["pauses"].update(seconds=86401))
+    edit("invalid_fidelity_checked_above_sample", rec_msg, lambda c: rec(c).update(fidelity_checked=51))
+    edit(
+        "invalid_rescored_untested_under_receipt",
+        rec_msg,
+        lambda c: rec(c).update(rescored_untested=1),
+        base=v16_base(verification="receipt"),
+    )
+    edit("invalid_tail_errors_above_resolved", rec_msg, lambda c: rec(c)["tail"].update(resolved=2, errors=3))
+    edit(
+        "invalid_lost_draw_not_charged",
+        rec_msg,
+        lambda c: [pre(c)["limits"].update(lost_draws=1), rec(c)["draws"].update(lost=1)],
+    )  # a lost draw is an unsealed unit of every class: unsealed stays 0 here
+    lost_one = v16_base()
+    pre(lost_one)["limits"].update(lost_draws=1)
+    rec(lost_one)["draws"].update(lost=1)
+    r0 = seq(lost_one)["results"][0]
+    r0["unsealed"] = 1
+    r0["status"]["answered"] -= 1
+    ok("valid_lost_draw_charged", lost_one)
+    edit(
+        "invalid_lost_draw_above_errors",
+        rec_msg,
+        lambda c: [
+            pre(c)["limits"].update(lost_draws=6),
+            rec(c)["draws"].update(lost=6),
+            seq(c)["results"][0].update(unsealed=6),
+            seq(c)["results"][0]["status"].update(answered=seq(c)["results"][0]["status"]["answered"] - 6),
+        ],
+    )
+    tail_msg = "the tail monitor tripped"
+    edit("invalid_tail_monitor_tripped", tail_msg, lambda c: rec(c)["tail"].update(resolved=120, errors=18))
+    edit("invalid_tail_level_one", prereg_msg, lambda c: pre(c).update(tail_level=1.0))
+    edit("invalid_fidelity_sample_zero_under_recompute", prereg_msg, lambda c: pre(c).update(fidelity_sample=0))
+    edit(
+        "invalid_fidelity_sample_under_receipt",
+        prereg_msg,
+        lambda c: pre(c).update(fidelity_sample=1),
+        base=v16_base(verification="receipt"),
+    )
+    edit("invalid_max_window_below_cycles", prereg_msg, lambda c: pre(c).update(max_window_days=27))
+    edit("invalid_adjudication_days_above_limit", prereg_msg, lambda c: pre(c).update(adjudication_days=366))
+    edit(
+        "invalid_observable_options_empty",
+        prereg_msg,
+        lambda c: pre(c)["no_news_rule"].update(observable_options=[]),
+        base=v16_base(rule="yes"),
+    )
+    edit(
+        "invalid_observable_option_not_an_option",
+        prereg_msg,
+        lambda c: pre(c)["no_news_rule"].update(observable_options=["maybe"]),
+        base=v16_base(rule="yes"),
+    )
+    edit(
+        "invalid_observable_options_unsorted",
+        prereg_msg,
+        lambda c: pre(c)["no_news_rule"].update(observable_options=["yes", "no"]),
+        base=v16_base(rule="yes"),
+    )
+    edit("invalid_window_longer_than_max", dates_msg, lambda c: pre(c).update(max_window_days=69))
+    edit(
+        "invalid_cutoff_before_adjudication",
+        dates_msg,
+        lambda c: pre(c).update(adjudication_days=1),
+    )
+    edit(
+        "invalid_unsealed_status_sum",
+        each_msg,
+        lambda c: seq(c)["results"][0].update(unsealed=1),  # the status count still sums to n
+    )
+    edit(
+        "invalid_unsealed_under_ground_truth",
+        gt_msg_early,
+        lambda c: [
+            seq(c)["results"][0].update(unsealed=1),
+            seq(c)["results"][0]["status"].update(answered=seq(c)["results"][0]["status"]["answered"] - 1),
+        ],
+        base=v16_base(basis="ground_truth", rule="no"),
+    )
+    edit(
+        "invalid_adjudicated_above_contested",
+        labels_msg,
+        lambda c: seq(c)["labels"].update(contested=1, adjudicated=2),
+    )
+    edit(
+        "invalid_unadjudicated_above_missing",
+        labels_msg,
+        lambda c: seq(c)["labels"].update(contested=3, adjudicated=0),
+        base=v16_base(rule="yes"),
+    )
+    contested = v16_base()
+    seq(contested)["labels"].update(contested=4, adjudicated=2)
+    ok("valid_contested_labels", contested)
+    edit(
+        "invalid_pre_known_above_tested",
+        range_msg,
+        lambda c: [pre(c)["limits"].update(pre_known=10**6), rec(c).update(pre_known=301)],
+    )
     edit(
         "invalid_results_sum_ignores_unclassifiable",
         range_msg,
@@ -1241,7 +1372,6 @@ def v16_fixtures() -> dict[str, dict[str, Any]]:
         "outcome_source",
         lambda c: rr(c).update(outcome_source={"table": "lake.outcomes", "snapshot_id": "12345678901234567890"}),
     )
-    gt_msg = "under ground_truth: no not_executed"
     edit(
         "invalid_not_executed_under_ground_truth",
         gt_msg,

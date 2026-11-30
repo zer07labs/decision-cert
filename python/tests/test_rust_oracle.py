@@ -8,6 +8,7 @@ import json
 import random
 import shutil
 import subprocess
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -318,6 +319,27 @@ V16_PATHS = [
     "sequential.reconciliation.draws.lost",
     "sequential.reconciliation.draws.unsealed",
     "sequential.reconciliation.tail.selected",
+    "sequential.reconciliation.tail.resolved",
+    "sequential.reconciliation.tail.errors",
+    "sequential.reconciliation.duplicates",
+    "sequential.reconciliation.pre_known",
+    "sequential.reconciliation.erased",
+    "sequential.reconciliation.rescored_untested",
+    "sequential.reconciliation.fidelity_checked",
+    "sequential.reconciliation.pauses.count",
+    "sequential.reconciliation.pauses.seconds",
+    "sequential.preregistration.limits.duplicates",
+    "sequential.preregistration.limits.pre_known",
+    "sequential.preregistration.limits.erased",
+    "sequential.preregistration.fidelity_sample",
+    "sequential.preregistration.adjudication_days",
+    "sequential.preregistration.max_window_days",
+    "sequential.preregistration.pause_budget.seconds",
+    "sequential.preregistration.tail_level",
+    "sequential.preregistration.no_news_rule.observable_options",
+    "sequential.results.0.unsealed",
+    "sequential.labels.contested",
+    "sequential.labels.adjudicated",
     "audit.n",
     "audit.rate",
     "delta",
@@ -652,6 +674,59 @@ def test_python_and_rust_cross_alike() -> None:
     rust = [json.loads(line) for line in run.stdout.splitlines()]
     assert len(rust) == len(cases)
     py = [dc.crossed(*c) for c in cases]
+    disagree = [f"{c}: python {p} rust {r}" for c, p, r in zip(cases, py, rust, strict=True) if p != r]
+    assert not disagree, "\n".join(disagree)
+    assert 0 < sum(py) < len(py)
+
+
+def tail_cases() -> list[tuple[int, int, float, float]]:
+    """(n, errors, alpha, level): each side of the least error count that trips the tail monitor, and random
+    inputs."""
+    rng = random.Random(20261130)
+    out: list[tuple[int, int, float, float]] = []
+    for alpha in (0.01, 0.05, 0.2, 0.5):
+        for level in (0.05, 0.01, 1e-4):
+            for n in (0, 1, 7, 50, 333, 10_000, 2_000_000):
+                e = next((e for e in range(n + 1) if dc.tail_trips(n, e, alpha, level)), None)
+                if e is None:
+                    out.append((n, n, alpha, level))
+                    continue
+                out += [(n, e, alpha, level), (n, max(0, e - 1), alpha, level)]
+    for _ in range(300):
+        n = rng.choice([rng.randrange(0, 2000), rng.randrange(0, 10**7)])
+        e = rng.randrange(0, n + 1) if rng.random() < 0.3 else min(n, rng.randrange(0, 60))
+        out.append((n, e, rng.uniform(0.001, 0.999), rng.choice([0.01, rng.uniform(1e-9, 0.5)])))
+    return out
+
+
+def test_tail_monitor_matches_exact_arithmetic() -> None:
+    """The tail monitor's recipe (spec v1.6 §1.3) gives the verdict of exact rational arithmetic at its boundary."""
+    a, lvl = Fraction(1, 20), Fraction(1, 100)
+
+    def exact(n: int, e: int) -> bool:
+        q = [a + (1 - a) * Fraction(j, 20) for j in range(1, 20)]
+        return sum((x / a) ** e * ((1 - x) / (1 - a)) ** (n - e) for x in q) / 19 >= 1 / lvl
+
+    assert not exact(1, 1) and not dc.tail_trips(1, 1, 0.05, 0.01)  # one unit can never trip at level 0.01
+    for n in (20, 50, 120, 500):
+        e = next(e for e in range(n + 1) if exact(n, e))
+        assert dc.tail_trips(n, e, 0.05, 0.01) and not dc.tail_trips(n, e - 1, 0.05, 0.01), (n, e)
+
+
+@pytest.mark.skipif(shutil.which("cargo") is None, reason="cargo not on PATH")
+def test_python_and_rust_tail_monitor_alike() -> None:
+    cases = tail_cases()
+    run = subprocess.run(
+        ["cargo", "run", "--quiet", "--locked", "--example", "tail_trips"],
+        cwd=RUST,
+        input="".join(f"{n} {e} {a!r} {lv!r}\n" for n, e, a, lv in cases),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    rust = [json.loads(line) for line in run.stdout.splitlines()]
+    assert len(rust) == len(cases)
+    py = [dc.tail_trips(*c) for c in cases]
     disagree = [f"{c}: python {p} rust {r}" for c, p, r in zip(cases, py, rust, strict=True) if p != r]
     assert not disagree, "\n".join(disagree)
     assert 0 < sum(py) < len(py)
