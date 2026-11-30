@@ -39,6 +39,10 @@ before the freeze. v1 to v1.5 are unchanged, and so are their fixtures and verdi
 
 ## 0.9.1 — unreleased (tag `v0.9.1` on the merge commit)
 
+- `ed25519-dalek` 3 (from 2), which brings `curve25519-dalek` 5.1 and clears RUSTSEC-2026-0620 (the AVX-512
+  backend; this crate never enabled it, but the advisory covers every 4.x). No API, fixture or verdict change;
+  `cargo deny check` passes for the crate and the wasm build.
+
 Release pipeline only; no code, spec, fixture or verdict change from 0.9.0. The first npm release: 0.9.0's npm
 job ran on a self-hosted runner, and npm refuses provenance from one (E422), so 0.9.0 is on crates.io and PyPI
 only. The npm job now runs on a GitHub-hosted runner. crates.io and PyPI get 0.9.1 too, so the three stay aligned.
