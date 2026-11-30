@@ -21,7 +21,15 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen(typescript_custom_section)]
 const TYPES: &'static str = r#"
 /** The name of a certificate error: the Rust crate's `CertError` variant. */
-export type CertErrorName = "Invalid" | "UntrustedKey" | "BadKey" | "BadSignature" | "WrongTenant" | "KeyMode";
+export type CertErrorName =
+  | "Invalid"
+  | "UntrustedKey"
+  | "BadKey"
+  | "BadSignature"
+  | "WrongTenant"
+  | "KeyMode"
+  | "WrongFlow"
+  | "WrongEnv";
 
 /** The result of the form, tenant, key, key mode and signature checks. */
 export type Verification =
@@ -38,7 +46,7 @@ export interface Expiry {
   expired: boolean;
 }
 
-/** The separate results of `verifyDocument`; read each, they are never folded into one. */
+/** The separate results of `verifyDocument` and `verifySequentialDocument`; read each, they are never folded into one. */
 export interface DocumentVerdict {
   /** The id recomputed from the document (`sha256:<hex>` of its JCS bytes), whatever the verdict. */
   certificate_id: string | null;
@@ -79,6 +87,8 @@ fn cert_error_name(e: &CertError) -> &'static str {
         CertError::BadSignature => "BadSignature",
         CertError::WrongTenant(_) => "WrongTenant",
         CertError::KeyMode(_) => "KeyMode",
+        CertError::WrongFlow(_) => "WrongFlow",
+        CertError::WrongEnv(_) => "WrongEnv",
     }
 }
 
@@ -140,6 +150,44 @@ pub fn verify_document(
     keys: &str,
     now: &str,
 ) -> Result<JsValue, JsValue> {
+    document(certificate, keys, now, |doc, keys, now| {
+        decision_cert::verify_document(doc, tenant, keys, now)
+    })
+}
+
+/// Verify a `decision-certificate.v1.6` for the expected tenant, flow and environment, exactly as
+/// the crate's `verify_sequential`, check its expiry at `now`, and recompute its id.
+///
+/// The arguments are `verifyDocument`'s, with the expected `flow` and `env`; a certificate for
+/// another flow or environment is refused (`WrongFlow`, `WrongEnv`), and any other spec is refused.
+/// Throws only when `keys` or `now` cannot be read.
+#[wasm_bindgen(
+    js_name = verifySequentialDocument,
+    unchecked_return_type = "DocumentVerdict"
+)]
+pub fn verify_sequential_document(
+    certificate: &str,
+    tenant: &str,
+    keys: &str,
+    flow: &str,
+    env: &str,
+    now: &str,
+) -> Result<JsValue, JsValue> {
+    document(certificate, keys, now, |doc, keys, now| {
+        decision_cert::verify_sequential_document(doc, tenant, keys, flow, env, now)
+    })
+}
+
+fn document(
+    certificate: &str,
+    keys: &str,
+    now: &str,
+    verify: impl FnOnce(
+        &Value,
+        &decision_cert::TenantKeys,
+        UtcDateTime,
+    ) -> decision_cert::DocumentVerdict,
+) -> Result<JsValue, JsValue> {
     let keys: Value = serde_json::from_str(keys)
         .map_err(|e| thrown("Invalid", format!("trusted keys are not JSON: {e}")))?;
     let keys = decision_cert::tenant_keys_from_json(&keys).map_err(|e| thrown_cert(&e))?;
@@ -151,7 +199,7 @@ pub fn verify_document(
             "expiry": null,
         }),
         Ok(doc) => {
-            let d = decision_cert::verify_document(&doc, tenant, &keys, now);
+            let d = verify(&doc, &keys, now);
             let verification = match &d.verification {
                 Ok(v) => json!({
                     "verdict": "accepted",

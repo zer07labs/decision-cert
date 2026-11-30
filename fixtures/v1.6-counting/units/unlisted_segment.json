@@ -1,0 +1,119 @@
+{
+ "name": "unlisted_segment",
+ "rule": "a case whose segment value is not a listed class is never automated: not tested",
+ "attempt": {
+  "basis": "exploration",
+  "experiment_id": "exp-01JD7Q2M8V00000000000000C1",
+  "salt": "b8590f01ed09679a26daf7f4f5e6911ce5998f155f0b67ab792672f4ae7f3b37",
+  "salt_commitment": "sha256:6c85eb7c6c4d6ea62106bc4dd5be8ac5bf09fb218ab0970dba51ec29d3898038",
+  "rate_bp": 2000,
+  "unit_source": "decision_id",
+  "resolution_window_hours": 24,
+  "sealed_at": "2026-08-31T00:00:00Z",
+  "label_horizon_days": 30,
+  "adjudication_days": 0,
+  "no_news_rule": null,
+  "model_verification": "recompute",
+  "release": "sha256:c9d67c6a44ef8074339130295f2bc327d14d3aaef0fa3d90298f89e4869fe6d1",
+  "options": [
+   "approve",
+   "decline"
+  ],
+  "automate_options": [
+   "approve"
+  ],
+  "abstain_below": 0.9,
+  "classes": {
+   "by": "segment",
+   "field": "segment",
+   "values": [
+    "east",
+    "west"
+   ]
+  },
+  "eligibility": {
+   "max_amount": 5000
+  },
+  "limits": {
+   "unclassifiable": 3,
+   "lost_draws": 0,
+   "duplicates": 3,
+   "pre_known": 3,
+   "erased": 3
+  },
+  "alpha": 0.05,
+  "delta": 0.05,
+  "min_weekly_cycles": 1,
+  "max_window_days": 3650,
+  "tail_level": 0.01,
+  "pause_budget": {
+   "count": 2,
+   "seconds": 86400
+  },
+  "pauses": [],
+  "fidelity_sample": 0,
+  "fidelity": [],
+  "excluded_units": [],
+  "unit_key_id": null,
+  "ledger_key_id": null,
+  "cutoff": "2027-10-06T00:00:00Z",
+  "enrollment_close": "2026-10-31T00:00:00Z",
+  "draw_records": [],
+  "lost_draws": 0
+ },
+ "records": [
+  {
+   "record": "decision-api:sha256:44ba554e17977b31413d531e0aa4e02e87a7a38115d3be3b33c95f85fac2a4f7",
+   "decision_id": "dec:bank-a:loan-intake:000106",
+   "decided_at": "2026-09-01T01:00:00Z",
+   "unit_digest": null,
+   "unit_ref": null,
+   "status": "answered",
+   "explore": true,
+   "action": "approve",
+   "scores": [
+    0.97,
+    0.03
+   ],
+   "rescore": null,
+   "confirmed_at": "2026-09-01T02:00:00Z",
+   "outcomes": [
+    {
+     "label": "approve",
+     "at": "2026-09-06T01:00:00Z",
+     "source": "feed",
+     "settled": true,
+     "basis": "action_conditional"
+    }
+   ],
+   "adjudication": null,
+   "case_digest": "sha256:c7d6d0e59edffff58a7018cc61d05854419967be50771f9a41f25d289e639baa",
+   "amount": 1200,
+   "segment": "north"
+  }
+ ],
+ "expect": {
+  "units": [
+   {
+    "unit": "dec:bank-a:loan-intake:000106",
+    "first": "decision-api:sha256:44ba554e17977b31413d531e0aa4e02e87a7a38115d3be3b33c95f85fac2a4f7",
+    "time": "2026-09-01T01:00:00Z",
+    "duplicates": [],
+    "selected": true,
+    "tested": false,
+    "class": "north",
+    "unclassifiable": false,
+    "rescored": false,
+    "resolution": null,
+    "contested": false,
+    "pre_known": false,
+    "erased": false,
+    "mature": true,
+    "error": null,
+    "executing": null,
+    "in_tail": false
+   }
+  ],
+  "post_close": 0
+ }
+}

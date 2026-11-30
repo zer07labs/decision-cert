@@ -29,6 +29,17 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 /// The `spec` of a bundle (§8).
+/// The certificate `spec` values a certificate leaf may name (spec decision-cert-inclusion.v1 §3.2,
+/// frozen): v1 to v1.5. A v1.6 certificate has no leaf in inclusion v1.
+const LEAF_SPECS: [&str; 6] = [
+    crate::SPEC,
+    crate::SPEC_V1_1,
+    crate::SPEC_V1_2,
+    crate::SPEC_V1_3,
+    crate::SPEC_V1_4,
+    crate::SPEC_V1_5,
+];
+
 pub const SPEC_BUNDLE: &str = "decision-cert-inclusion.v1";
 /// The `spec` of a consistency proof document (§7.2).
 pub const SPEC_CONSISTENCY: &str = "decision-cert-consistency.v1";
@@ -453,7 +464,7 @@ impl Leaf {
             "certificate" => &[
                 ("certificate_id", |v| str_is(v, doc_hash_ok)),
                 ("signer_key_id", |v| str_is(v, crate::key_id_form)),
-                ("spec", |v| str_is(v, |s| crate::SPECS.contains(&s))),
+                ("spec", |v| str_is(v, |s| LEAF_SPECS.contains(&s))),
                 ("fitted_at", |v| str_is(v, time_ok)),
                 ("tenant", |v| str_is(v, crate::tenant_ok)),
             ],

@@ -52,6 +52,10 @@ from ._verify import (
     timestamp,
 )
 
+# The certificate `spec` values a certificate leaf may name (spec decision-cert-inclusion.v1 §3.2, frozen): v1 to
+# v1.5. A v1.6 certificate has no leaf in inclusion v1.
+_LEAF_SPECS = SPECS[:6]
+
 #: The `spec` of a bundle (§8).
 SPEC_BUNDLE = "decision-cert-inclusion.v1"
 #: The `spec` of a consistency proof document (§7.2).
@@ -344,7 +348,7 @@ _MEMBERS: dict[str, tuple[tuple[str, _Check], ...]] = {
     "certificate": (
         ("certificate_id", lambda v: _str_is(v, _doc_hash_ok)),
         ("signer_key_id", lambda v: _str_is(v, _key_id_form)),
-        ("spec", lambda v: _str_is(v, lambda s: s in SPECS)),
+        ("spec", lambda v: _str_is(v, lambda s: s in _LEAF_SPECS)),
         ("fitted_at", lambda v: _str_is(v, _time_ok)),
         ("tenant", _tenant_ok),
     ),

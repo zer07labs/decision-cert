@@ -8,6 +8,7 @@ import json
 import random
 import shutil
 import subprocess
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -272,6 +273,145 @@ V15_VALUES: list[Any] = [
     "decision-certificate.v1.5",
 ]
 
+V16_PATHS = [
+    "sequential.flow",
+    "sequential.env",
+    "sequential.attempt",
+    "sequential.preregistration.sealed_at",
+    "sequential.preregistration.classes.by",
+    "sequential.preregistration.classes.field",
+    "sequential.preregistration.classes.values",
+    "sequential.preregistration.basis",
+    "sequential.preregistration.exploration_rate",
+    "sequential.preregistration.interim_rule",
+    "sequential.preregistration.label_horizon_days",
+    "sequential.preregistration.no_news_rule",
+    "sequential.preregistration.min_weekly_cycles",
+    "sequential.preregistration.ttl_days",
+    "sequential.record_range.cutoff",
+    "sequential.record_range.revision_from",
+    "sequential.record_range.first",
+    "sequential.record_range.decided",
+    "sequential.record_range.tested",
+    "sequential.labels.basis.decider_choice",
+    "sequential.labels.resolution.no_news",
+    "sequential.results.0.n",
+    "sequential.results.0.errors",
+    "sequential.results.0.delta",
+    "sequential.results.0.value",
+    "sequential.results.0.rescored",
+    "sequential.results.0.status.answered",
+    "sequential.results.0.status.explore_refused",
+    "sequential.preregistration.exploration",
+    "sequential.preregistration.exploration.salt",
+    "sequential.preregistration.exploration.unit_key_id",
+    "sequential.preregistration.exploration.salt_commitment",
+    "sequential.preregistration.exploration.unit_source",
+    "sequential.preregistration.exploration.experiment_id",
+    "sequential.preregistration.resolution_window_hours",
+    "sequential.preregistration.model_verification",
+    "sequential.preregistration.eligibility",
+    "sequential.preregistration.limits.unclassifiable",
+    "sequential.preregistration.limits.lost_draws",
+    "sequential.record_range.outcome_source",
+    "sequential.labels.resolution.not_executed",
+    "sequential.reconciliation.health_digest",
+    "sequential.reconciliation.unclassifiable",
+    "sequential.reconciliation.draws.lost",
+    "sequential.reconciliation.draws.unsealed",
+    "sequential.reconciliation.tail.selected",
+    "sequential.reconciliation.tail.resolved",
+    "sequential.reconciliation.tail.errors",
+    "sequential.reconciliation.duplicates",
+    "sequential.reconciliation.pre_known",
+    "sequential.reconciliation.erased",
+    "sequential.reconciliation.rescored_untested",
+    "sequential.reconciliation.fidelity_checked",
+    "sequential.reconciliation.pauses.count",
+    "sequential.reconciliation.pauses.seconds",
+    "sequential.preregistration.limits.duplicates",
+    "sequential.preregistration.limits.pre_known",
+    "sequential.preregistration.limits.erased",
+    "sequential.preregistration.fidelity_sample",
+    "sequential.preregistration.adjudication_days",
+    "sequential.preregistration.max_window_days",
+    "sequential.preregistration.pause_budget.seconds",
+    "sequential.preregistration.tail_level",
+    "sequential.preregistration.no_news_rule.observable_options",
+    "sequential.results.0.unsealed",
+    "sequential.labels.contested",
+    "sequential.labels.adjudicated",
+    "audit.n",
+    "audit.rate",
+    "delta",
+    "alpha",
+    "method",
+    "risk",
+    "n_temperature",
+    "expires_at",
+    "window",
+    "spec",
+]
+
+V16_VALUES: list[Any] = [
+    "loan-intake",
+    "live",
+    "sandbox",
+    "loan intake",
+    "none",
+    "option",
+    "segment",
+    "exploration",
+    "ground_truth",
+    "region",
+    ["east", "north", "west"],
+    ["west", "east"],
+    {"label": "yes"},
+    {"label": "maybe"},
+    0.05,
+    0.025,
+    0.05 / 3,
+    0.2,
+    89,
+    90,
+    275,
+    276,
+    300,
+    2500,
+    1_000_000_001,
+    30,
+    3650,
+    3651,
+    "decision-api:sha256:" + "0" * 64,
+    "2026-11-12T00:00:00Z",
+    "2027-02-10T00:00:00Z",
+    "confidence_sequence",
+    "automated_error",
+    "decision-certificate.v1.5",
+    "decision-certificate.v1.6",
+    "recompute",
+    "receipt",
+    "trusted",
+    "decision_id",
+    "business_event_id",
+    "0" * 64,
+    "A" * 64,
+    "sha256:" + "0" * 64,
+    24,
+    720,
+    721,
+    ["max_amount"],
+    ["max_amount", "country"],
+    {"table": "tenant_lake.outcomes", "snapshot_id": "-1"},
+    {"table": "lake outcomes", "snapshot_id": "1"},
+    0,
+    1,
+    2,
+    5,
+    9,
+    None,
+]
+
 DR_PATHS = [
     "calibration_map.kind",
     "calibration_map.params",
@@ -392,6 +532,32 @@ def cases() -> list[tuple[str, str]]:
         except dc.Invalid:
             cert = c
         out.append((f"v15-edit{i}-{path}", json.dumps({"certificate": cert, "keys": {KID: entry}, "tenant": tenant})))
+    v16 = [
+        "v1.6/valid_basic",
+        "v1.6/valid_segment_classes",
+        "v1.6/valid_option_classes",
+        "v1.6/valid_ground_truth_no_news",
+        "v1.6/valid_crossing_at_boundary",
+        "v1.6/valid_unclassifiable_in_every_class",
+        "v1.6/valid_receipt_release",
+        "v1.6/valid_business_event_units",
+    ]
+    for i in range(800):
+        c = base(rng.choice(v16))
+        for _ in range(1 + (rng.random() < 0.3)):
+            path = rng.choice(V16_PATHS)
+            value = rng.choice(V16_VALUES + EDGE_VALUES[:24])
+            try:
+                c = set_path(c, path, value)
+            except (KeyError, IndexError, TypeError):
+                continue
+        flow, env = rng.choice([("loan-intake", "live")] * 4 + [("loan-intake", "sandbox"), ("other", "live")])
+        try:
+            cert = resign_for(c, "acme-bank")
+        except dc.Invalid:
+            cert = c
+        f16 = {"certificate": cert, "keys": {KID: KEYS[KID]}, "tenant": "acme-bank", "flow": flow, "env": env}
+        out.append((f"v16-edit{i}", json.dumps(f16)))
     for name, raw in [("minus-zero-int", '"n": -0'), ("float-int", '"n": 2500.0'), ("exp-int", '"n": 25e2')]:
         c = resign(base())
         text = json.dumps({"certificate": c, "keys": KEYS}).replace('"n": 2500', raw, 1)
@@ -402,7 +568,10 @@ def cases() -> list[tuple[str, str]]:
 def python_verdict(text: str) -> dict[str, Any]:
     try:
         f = dc.loads(text)
-        if "tenant" in f:
+        if "flow" in f:
+            keys = dc.tenant_keys_from_json(f["keys"])
+            v = dc.verify_sequential(f["certificate"], f["tenant"], keys, f["flow"], f["env"])
+        elif "tenant" in f:
             v = dc.verify_for_tenant(f["certificate"], f["tenant"], dc.tenant_keys_from_json(f["keys"]))
         else:
             v = dc.verify(f["certificate"], f["keys"])
@@ -411,10 +580,18 @@ def python_verdict(text: str) -> dict[str, Any]:
         return {"valid": False, "error": str(e)}
 
 
+def _reading(error: str) -> bool:
+    return any(
+        k in error for k in ("invalid type", "invalid value", "invalid length", "unknown field", "missing field")
+    )
+
+
 def kind(error: str) -> str:
     for k in (
         "not a valid",
         "is for tenant",
+        "is for flow",
+        "is for environment",
         "may not sign in this mode",
         "not a trusted key",
         "trusted key",
@@ -450,10 +627,116 @@ def test_python_and_rust_agree(tmp_path: Path) -> None:
             py["valid"] != r["valid"]
             or (r["valid"] and py["id"] != r["id"])
             or (not r["valid"] and kind(py["error"]) != kind(r["error"]))
+            # v1.6: a check's message word for word (spec v1.6 §2.6 is ported line by line); reading errors
+            # (types, unknown or missing fields) on either side are compared by kind, as for every spec
+            or (
+                name.startswith("v16")
+                and not r["valid"]
+                and not _reading(r["error"])
+                and not _reading(py["error"])
+                and py["error"] != r["error"]
+            )
         ):
             disagree.append(f"{name}: python {py} rust {r}")
     assert not disagree, "\n".join(disagree)
     assert valid >= 20, f"only {valid} accepted cases; the edits are not exercising the accept path"
+
+
+def crossing_cases() -> list[tuple[int, int, float, float]]:
+    """(n, errors, alpha, delta_c): each side of the first crossing for many counts and levels, and random
+    inputs up to the cap, where the scaled arithmetic underflows 2^-1022 many times over."""
+    rng = random.Random(20261129)
+    out: list[tuple[int, int, float, float]] = []
+    for alpha in (0.01, 0.05, 0.1, 0.2, 0.5, 0.9):
+        for delta_c in (0.05, 0.025, 0.05 / 3, 0.01, 1e-6):
+            for e in (0, 1, 2, 5, 17):
+                n = e
+                while not dc.crossed(n, e, alpha, delta_c):
+                    n = n * 2 + 1 if n < 64 else n + max(1, n // 8)
+                lo, hi = e, n  # bisect to the least n that crosses
+                while lo < hi:
+                    mid = (lo + hi) // 2
+                    lo, hi = (lo, mid) if dc.crossed(mid, e, alpha, delta_c) else (mid + 1, hi)
+                out += [(lo, e, alpha, delta_c), (max(e, lo - 1), e, alpha, delta_c)]
+    for _ in range(400):
+        n = rng.choice([rng.randrange(0, 2000), rng.randrange(0, 10**6), rng.randrange(0, 10**9 + 1)])
+        e = rng.randrange(0, n + 1) if rng.random() < 0.3 else min(n, rng.randrange(0, 40))
+        out.append((n, e, rng.uniform(0.001, 0.999), rng.choice([0.05, 0.01, rng.uniform(1e-9, 0.5)])))
+    return out
+
+
+@pytest.mark.skipif(shutil.which("cargo") is None, reason="cargo not on PATH")
+def test_python_and_rust_cross_alike() -> None:
+    """The crossing recipe (spec v1.6 §1.3) gives the same verdict in Python and in the crate, including at the
+    least n that crosses and one record before it."""
+    cases = crossing_cases()
+    run = subprocess.run(
+        ["cargo", "run", "--quiet", "--locked", "--example", "crossed"],
+        cwd=RUST,
+        input="".join(f"{n} {e} {a!r} {d!r}\n" for n, e, a, d in cases),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    rust = [json.loads(line) for line in run.stdout.splitlines()]
+    assert len(rust) == len(cases)
+    py = [dc.crossed(*c) for c in cases]
+    disagree = [f"{c}: python {p} rust {r}" for c, p, r in zip(cases, py, rust, strict=True) if p != r]
+    assert not disagree, "\n".join(disagree)
+    assert 0 < sum(py) < len(py)
+
+
+def tail_cases() -> list[tuple[int, int, float, float]]:
+    """(n, errors, alpha, level): each side of the least error count that trips the tail monitor, and random
+    inputs."""
+    rng = random.Random(20261130)
+    out: list[tuple[int, int, float, float]] = []
+    for alpha in (0.01, 0.05, 0.2, 0.5):
+        for level in (0.05, 0.01, 1e-4):
+            for n in (0, 1, 7, 50, 333, 10_000, 2_000_000):
+                e = next((e for e in range(n + 1) if dc.tail_trips(n, e, alpha, level)), None)
+                if e is None:
+                    out.append((n, n, alpha, level))
+                    continue
+                out += [(n, e, alpha, level), (n, max(0, e - 1), alpha, level)]
+    for _ in range(300):
+        n = rng.choice([rng.randrange(0, 2000), rng.randrange(0, 10**7)])
+        e = rng.randrange(0, n + 1) if rng.random() < 0.3 else min(n, rng.randrange(0, 60))
+        out.append((n, e, rng.uniform(0.001, 0.999), rng.choice([0.01, rng.uniform(1e-9, 0.5)])))
+    return out
+
+
+def test_tail_monitor_matches_exact_arithmetic() -> None:
+    """The tail monitor's recipe (spec v1.6 §1.3) gives the verdict of exact rational arithmetic at its boundary."""
+    a, lvl = Fraction(1, 20), Fraction(1, 100)
+
+    def exact(n: int, e: int) -> bool:
+        q = [a + (1 - a) * Fraction(j, 20) for j in range(1, 20)]
+        return sum((x / a) ** e * ((1 - x) / (1 - a)) ** (n - e) for x in q) / 19 >= 1 / lvl
+
+    assert not exact(1, 1) and not dc.tail_trips(1, 1, 0.05, 0.01)  # one unit can never trip at level 0.01
+    for n in (20, 50, 120, 500):
+        e = next(e for e in range(n + 1) if exact(n, e))
+        assert dc.tail_trips(n, e, 0.05, 0.01) and not dc.tail_trips(n, e - 1, 0.05, 0.01), (n, e)
+
+
+@pytest.mark.skipif(shutil.which("cargo") is None, reason="cargo not on PATH")
+def test_python_and_rust_tail_monitor_alike() -> None:
+    cases = tail_cases()
+    run = subprocess.run(
+        ["cargo", "run", "--quiet", "--locked", "--example", "tail_trips"],
+        cwd=RUST,
+        input="".join(f"{n} {e} {a!r} {lv!r}\n" for n, e, a, lv in cases),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    rust = [json.loads(line) for line in run.stdout.splitlines()]
+    assert len(rust) == len(cases)
+    py = [dc.tail_trips(*c) for c in cases]
+    disagree = [f"{c}: python {p} rust {r}" for c, p, r in zip(cases, py, rust, strict=True) if p != r]
+    assert not disagree, "\n".join(disagree)
+    assert 0 < sum(py) < len(py)
 
 
 def monitor_cases() -> list[dict[str, Any]]:

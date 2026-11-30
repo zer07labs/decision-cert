@@ -40,13 +40,15 @@ import hashlib
 import json
 import math
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
 import jsonschema
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+import decision_cert as dc
+from decision_cert._sequential import crossed
 from decision_cert.issue import certify as ct
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -56,6 +58,7 @@ V12 = FIXTURES / "v1.2"
 V13 = FIXTURES / "v1.3"
 V14 = FIXTURES / "v1.4"
 V15 = FIXTURES / "v1.5"
+V16 = FIXTURES / "v1.6"
 FROM_V1_4 = (ct.SPEC_V1_4, ct.SPEC_V1_5)  # the specs with the v1.4 fields
 FROM_V1_3 = (ct.SPEC_V1_3, *FROM_V1_4)  # the specs with the v1.3 fields
 FROM_V1_2 = (ct.SPEC_V1_2, *FROM_V1_3)  # the specs with the v1.2 fields
@@ -722,7 +725,7 @@ def mutations(spec: str = ct.SPEC_V1) -> list[dict[str, Any]]:
 def _mutated(
     body0: dict[str, Any], key: Ed25519PrivateKey, only: str | None, schema: dict[str, Any], spec: str
 ) -> list[dict[str, Any]]:
-    tenant = TENANT if spec == ct.SPEC_V1_5 else None
+    tenant = TENANT if spec in (ct.SPEC_V1_5, ct.SPEC_V1_6) else None
     out = []
     for path in _paths(body0):
         if only is not None and path[0] != only:
@@ -742,6 +745,788 @@ def _mutated(
             except jsonschema.ValidationError:
                 out.append({"path": ".".join(map(str, path)), "edit": edit, "certificate": cert})
     return out
+
+
+# ---------- v1.6: the sequential certificate (spec v1.6) ----------
+
+FLOW = "loan-intake"  # the flow and environment every v1.6 fixture is issued for and verified with
+ENV = "live"
+V16_ALPHA, V16_DELTA, V16_N = 0.05, 0.05, 2500
+V16_SEALED, V16_START, V16_END = "2026-08-01T00:00:00Z", "2026-08-03T00:00:00Z", "2026-10-12T00:00:00Z"
+V16_CUTOFF, V16_FITTED, V16_EXPIRES = "2026-11-12T00:00:00Z", "2026-11-12T06:00:00Z", "2027-02-10T00:00:00Z"
+V16_HORIZON, V16_CYCLES, V16_TTL = 30, 4, 90
+
+
+def _rec(tag: str) -> str:
+    return "decision-api:sha256:" + hashlib.sha256(tag.encode()).hexdigest()
+
+
+def _cp_band(n: int, e: int) -> dict[str, float]:
+    """The v1.6 fixtures' Clopper-Pearson band, rounded outward to 12 significant digits. The beta quantile's last
+    bit differs between platforms' maths libraries; rounding outward keeps the fixtures byte-identical everywhere
+    and the band no narrower than the exact interval."""
+    from decimal import ROUND_CEILING, ROUND_FLOOR, Context, Decimal
+
+    from decision_cert.issue import stats
+
+    def outward(x: float, rounding: str) -> float:
+        return float(Context(prec=12, rounding=rounding).plus(Decimal(x))) if 0.0 < x < 1.0 else x
+
+    low, high = stats.band(n, e, 0.95)
+    return {"level": 0.95, "low": outward(low, ROUND_FLOOR), "high": outward(high, ROUND_CEILING)}
+
+
+def first_crossing(errors: int, alpha: float, delta_c: float) -> int:
+    """The least n at which a class with `errors` errors crosses (spec v1.6 §1.3)."""
+    n = errors
+    while not crossed(n, errors, alpha, delta_c):
+        n += 1
+    return n
+
+
+V16_SALT = hashlib.sha256(b"decision-cert v1.6 fixture exploration salt").hexdigest()  # a TEST salt
+V16_EXPERIMENT = "exp-01JD7Q2M8V0000000000000001"
+V16_UNIT_KEY_ID = "unit-key-2026-11"
+V16_W = 24  # the resolution window, hours
+STATUS_ZERO = dict.fromkeys(dc.STATUSES, 0)
+
+
+def v16_base(
+    results: Sequence[tuple[str | None, int, int]] | None = None,
+    *,
+    by: str = "none",
+    field: str | None = None,
+    basis: str = "exploration",
+    rule: str | None = None,
+    options: list[str] | None = None,
+    automate: list[str] | None = None,
+    unclassifiable: int = 0,
+    verification: str = "recompute",
+    unit_source: str = "decision_id",
+) -> dict[str, Any]:
+    """A v1.6 certificate whose counts agree with `results` [(class, n, errors)] and the pre-registration;
+    `rule` the no-news label (None: missing outcomes count as errors), `basis` the counting basis, `unclassifiable`
+    the units counted as errors in every class (included in each class's n and errors)."""
+    out = make_base(ct.SPEC_V1_5)
+    results = results if results is not None else [(None, 300, 5)]
+    options = options or ["yes", "no"]
+    automate = automate or list(options)
+    k = len(results)
+    delta_c = V16_DELTA / float(k)
+    tested = sum(n for _, n, _ in results) - (k - 1) * unclassifiable
+    errors = sum(e for _, _, e in results) - (k - 1) * unclassifiable
+    band = _cp_band(tested, errors)
+    coverage, automated = 0.4116, 0.4116 if automate == options else 0.3
+    exploration = basis == "exploration"
+    rate = 0.2 if exploration else 0.0
+    out.update(
+        spec=ct.SPEC_V1_6,
+        issuer={"tool": "decision-cert", "version": "0.10.0"},
+        options=options,
+        automate_options=automate,
+        method="confidence_sequence",
+        risk="automated_error",
+        alpha=V16_ALPHA,
+        delta=V16_DELTA,
+        n=V16_N,
+        n_cal=V16_N,
+        n_temperature=0,
+        split={"method": "time", "seed": None},
+        ucb=None,
+        coverage=coverage,
+        realized_band=band,
+        segments=[],
+        cost=None,
+        pvalue=None,
+        loss_sum=None,
+        realized_cost=None,
+        window={"start": V16_START, "end": V16_END},
+        fitted_at=V16_FITTED,
+        expires_at=V16_EXPIRES,
+        audit={
+            "mode": "sample" if exploration else "full-label",
+            "rate": rate if exploration else 1,
+            "n": tested,
+            "propensity_logged": exploration,
+        },
+    )
+    out["automated"] = {
+        "coverage": automated,
+        "ucb": None,
+        "realized_band": copy.deepcopy(band),
+        "loss_sum": None,
+        "realized_cost": None,
+    }
+    no_news = tested // 10 if rule is not None else 0
+    missing = 0 if rule is not None else errors // 2
+    not_executed = errors // 3 if exploration else 0
+    kind = "action_conditional" if exploration else "ground_truth"
+    lb = {"ground_truth": 0, "action_conditional": 0, "decider_choice": 0}
+    lb[kind] = tested
+
+    def statuses(n: int) -> tuple[dict[str, int], int]:
+        st = dict(STATUS_ZERO)
+        unscored = min(2, n)
+        refused = min(3, n - unscored) if exploration else 0
+        st.update(answered=n - unscored - refused, score_unavailable=unscored, explore_refused=refused)
+        return st, (unscored if verification == "recompute" else 0)
+
+    result_rows = []
+    for v, n, e in results:
+        st, rescored = statuses(n)
+        result_rows.append(
+            {"value": v, "n": n, "errors": e, "delta": delta_c, "status": st, "unsealed": 0, "rescored": rescored}
+        )
+    tail_status = dict(STATUS_ZERO)
+    if exploration:
+        tail_status.update(answered=150, cap_exhausted=4, explore_refused=6)
+    out["sequential"] = {
+        "flow": FLOW,
+        "env": ENV,
+        "attempt": "att-2026-08-01-1",
+        "preregistration": {
+            "digest": "sha256:" + hashlib.sha256(b"sealed pre-registration").hexdigest(),
+            "config_digest": "sha256:" + hashlib.sha256(b"frozen configuration").hexdigest(),
+            "sealed_at": V16_SEALED,
+            "classes": {"by": by, "field": field, "values": [v for v, _, _ in results if v is not None]},
+            "basis": basis,
+            "exploration_rate": rate,
+            "exploration": {
+                "experiment_id": V16_EXPERIMENT,
+                "bucket_version": "bp2",
+                "unit": "decision",
+                "unit_source": unit_source,
+                "unit_key_id": V16_UNIT_KEY_ID if unit_source == "business_event_id" else None,
+                "salt_commitment": dc.salt_commitment(V16_SALT),
+                "salt": V16_SALT,
+            }
+            if exploration
+            else None,
+            "resolution_window_hours": V16_W if exploration else None,
+            "model_verification": verification,
+            "eligibility": ["max_amount"],
+            "limits": {"unclassifiable": 5, "lost_draws": 0, "duplicates": 3, "pre_known": 2, "erased": 2},
+            "fidelity_sample": 50 if verification == "recompute" else 0,
+            "interim_rule": "escalate",
+            "label_horizon_days": V16_HORIZON,
+            "adjudication_days": 0,
+            "no_news_rule": None if rule is None else {"label": rule, "observable_options": [options[0]]},
+            "min_weekly_cycles": V16_CYCLES,
+            "max_window_days": 90,
+            "pause_budget": {"count": 2, "seconds": 86400},
+            "tail_level": 0.01,
+            "ttl_days": V16_TTL,
+            "stopping_rule": "every_class_crosses",
+        },
+        "record_range": {
+            "cutoff": V16_CUTOFF,
+            "revision_from": 3,
+            "revision_to": 4,
+            "first": _rec("first"),
+            "last": _rec("last"),
+            "decided": V16_N,
+            "tested": tested,
+            "outcome_source": {"table": "tenant_lake.outcomes", "snapshot_id": "8233445566778899001"},
+        },
+        "labels": {
+            "basis": lb,
+            "resolution": {
+                "observed": tested - no_news - missing - not_executed,
+                "no_news": no_news,
+                "missing_as_error": missing,
+                "not_executed": not_executed,
+            },
+            "contested": 0,
+            "adjudicated": 0,
+        },
+        "reconciliation": {
+            "health_digest": "sha256:" + hashlib.sha256(b"attempt-health artifact").hexdigest(),
+            "draws": {"answered": 540, "sealed": 531, "unsealed": 9, "lost": 0}
+            if exploration
+            else {"answered": 0, "sealed": 0, "unsealed": 0, "lost": 0},
+            "unclassifiable": unclassifiable,
+            "duplicates": 1,
+            "pre_known": 0,
+            "erased": 0,
+            "rescored_untested": 1 if verification == "recompute" else 0,
+            "fidelity_checked": 50 if verification == "recompute" else 0,
+            "pauses": {"count": 1, "seconds": 3600},
+            "tail": {
+                "decided": 812,
+                "selected": sum(tail_status.values()),
+                "status": tail_status,
+                "resolved": 120 if exploration else 140,
+                "errors": 3,
+            },
+        },
+        "results": result_rows,
+    }
+    return out
+
+
+V16Out = dict[str, tuple[dict[str, Any], dict[str, Any], bool, str | None]]
+
+
+def v16_fixtures() -> dict[str, dict[str, Any]]:
+    """The v1.6 set: valid certificates for each class dimension, basis, label rule and signer, the crossing at
+    its boundary, and a certificate a verifier must refuse for each check of spec v1.6 §2.6 and §4."""
+    op = moded(keys(KEY))
+    hosted_keys = {**op, **moded(keys(HOSTED), HOST)}
+    out: V16Out = {}
+    expect: dict[str, tuple[str, str, str]] = {}  # a case's expected (tenant, flow, env), when not the defaults
+
+    def ok(name: str, cert: dict[str, Any], key: Ed25519PrivateKey = KEY, trusted: dict[str, Any] = op) -> None:
+        out[name] = (ct.sign(cert, key), trusted, True, None)
+
+    def bad(name: str, cert: dict[str, Any], error: str, **kw: Any) -> None:
+        signed = kw.get("signed") or ct.sign(cert, kw.get("key", KEY), tenant=kw.get("tenant"))
+        out[name] = (signed, kw.get("trusted", op), False, error)
+
+    ok("valid_basic", v16_base())
+    segment = [("east", 200, 1), ("north", 150, 0), ("west", 400, 6)]
+    ok("valid_segment_classes", v16_base(segment, by="segment", field="region"))
+    three = ["approve", "refer", "decline"]
+    option = [("approve", 250, 2), ("decline", 180, 0)]
+    ok(
+        "valid_option_classes",
+        v16_base(option, by="option", options=three, automate=["approve", "decline"]),
+    )
+    ok("valid_ground_truth_no_news", v16_base(basis="ground_truth", rule="no"))
+    ok("valid_exploration_no_news", v16_base(rule="yes"))
+    ok("valid_zero_errors", v16_base([(None, first_crossing(0, V16_ALPHA, V16_DELTA), 0)]))
+    hosted = v16_base()
+    hosted["signer"] = {"mode": "hosted", "host": ct.key_id(HOST.public_key())}
+    ok("valid_hosted", hosted, HOSTED, hosted_keys)
+    # a feed outage voids no-news for the units it spans: missing_as_error under a no-news rule (spec v1.6 §1.1)
+    outage = v16_base(rule="yes")
+    outage["sequential"]["labels"]["resolution"].update(observed=268, missing_as_error=1)
+    ok("valid_feed_outage_missing_with_rule", outage)
+    k3 = V16_DELTA / 3.0
+    unclassified = [(v, first_crossing(e, V16_ALPHA, k3) + 10, e) for v, e in (("east", 4), ("north", 2), ("west", 8))]
+    ok("valid_unclassifiable_in_every_class", v16_base(unclassified, by="segment", field="region", unclassifiable=2))
+    ok("valid_receipt_release", v16_base(verification="receipt"))
+    ok("valid_business_event_units", v16_base(unit_source="business_event_id"))
+    no_source = v16_base()
+    no_source["sequential"]["record_range"]["outcome_source"] = None
+    no_source["sequential"]["preregistration"]["eligibility"] = []
+    ok("valid_no_outcome_source_no_eligibility", no_source)
+
+    # the crossing at its boundary: the least n crosses, one record fewer does not
+    edge = first_crossing(5, V16_ALPHA, V16_DELTA)
+    ok("valid_crossing_at_boundary", v16_base([(None, edge, 5)]))
+    bad("invalid_not_crossed_one_record_short", v16_base([(None, edge - 1, 5)]), "class (all) did not cross")
+    short = [("east", first_crossing(1, V16_ALPHA, k3) - 1, 1), ("north", 150, 0), ("west", 400, 6)]
+    bad("invalid_one_class_not_crossed", v16_base(short, by="segment", field="region"), "class east did not cross")
+    # crosses at delta (one class's level) but not at delta / 3: the split is applied
+    at_delta = first_crossing(1, V16_ALPHA, V16_DELTA)
+    assert at_delta < first_crossing(1, V16_ALPHA, k3)
+    split = [("east", at_delta, 1), ("north", 150, 0), ("west", 400, 6)]
+    bad("invalid_class_crosses_only_at_whole_delta", v16_base(split, by="segment", field="region"), "did not cross")
+
+    def edit(name: str, error: str, change: Any, base: dict[str, Any] | None = None, **kw: Any) -> None:
+        cert = copy.deepcopy(base) if base is not None else v16_base()
+        change(cert)
+        bad(name, cert, error, **kw)
+
+    def seq(c: dict[str, Any]) -> Any:
+        return c["sequential"]
+
+    def pre(c: dict[str, Any]) -> Any:
+        return c["sequential"]["preregistration"]
+
+    def rr(c: dict[str, Any]) -> Any:
+        return c["sequential"]["record_range"]
+
+    seg = v16_base(segment, by="segment", field="region")
+    fixed = "a v1.6 certificate has n_cal = n"
+
+    # §2.6: the v1.5 fields' fixed values
+    edit("invalid_method_ltt", "method, risk, delta and ucb disagree", lambda c: c.update(method="ltt"))
+    edit(
+        "invalid_risk_selective_error",
+        "method, risk, delta and ucb disagree",
+        lambda c: c.update(risk="selective_error"),
+    )
+    edit("invalid_delta_null", "method, risk, delta and ucb disagree", lambda c: c.update(delta=None))
+    edit("invalid_ucb_not_null", "method, risk, delta and ucb disagree", lambda c: c.update(ucb=0.04))
+    edit("invalid_n_temperature", fixed, lambda c: c.update(n_temperature=2500))
+    edit("invalid_n_cal_differs", fixed, lambda c: c.update(n_cal=2400))
+    edit("invalid_split_seeded", fixed, lambda c: c.update(split={"method": "seeded", "seed": 7}))
+    edit("invalid_pvalue_binomial", "cost, pvalue and risk disagree", lambda c: c.update(pvalue="binomial"))
+    edit("invalid_automated_ucb", "automated must agree with its test", lambda c: c["automated"].update(ucb=0.04))
+    edit(
+        "invalid_automated_band_differs",
+        fixed,
+        lambda c: c["automated"].update(realized_band={"level": 0.95, "low": 0.0, "high": 0.5}),
+        base=v16_base(option, by="option", options=three, automate=["approve", "decline"]),
+    )
+    edit("invalid_abstain_below_above_1", fixed, lambda c: c.update(abstain_below=1.01))
+    edit("invalid_window_null", "has a window", lambda c: c.update(window=None))
+
+    # §2.6: the sequential block
+    edit("invalid_flow_bad_charset", "flow, env and attempt", lambda c: seq(c).update(flow="loan intake"))
+    edit("invalid_attempt_empty", "flow, env and attempt", lambda c: seq(c).update(attempt=""))
+    edit("invalid_preregistration_digest", "preregistration digest", lambda c: pre(c).update(digest="sha256:00"))
+    edit(
+        "invalid_classes_none_with_values",
+        "classes must be",
+        lambda c: pre(c)["classes"].update(values=["east"]),
+    )
+    edit(
+        "invalid_option_classes_differ_from_automate_options",
+        "classes must be",
+        lambda c: c.update(automate_options=["approve", "refer"]),
+        base=v16_base(option, by="option", options=three, automate=["approve", "decline"]),
+    )
+    edit(
+        "invalid_segment_values_unsorted",
+        "classes must be",
+        lambda c: pre(c)["classes"].update(values=["north", "east", "west"]),
+        base=seg,
+    )
+    edit(
+        "invalid_segment_without_field",
+        "classes must be",
+        lambda c: pre(c)["classes"].update(field=None),
+        base=seg,
+    )
+    prereg_msg = "preregistration out of range"
+    edit("invalid_exploration_rate_zero", prereg_msg, lambda c: pre(c).update(exploration_rate=0.0))
+    edit("invalid_interim_rule", prereg_msg, lambda c: pre(c).update(interim_rule="follow_agent"))
+    edit("invalid_stopping_rule", prereg_msg, lambda c: pre(c).update(stopping_rule="fixed_n"))
+    edit("invalid_horizon_zero", prereg_msg, lambda c: pre(c).update(label_horizon_days=0))
+    edit("invalid_ttl_above_limit", prereg_msg, lambda c: pre(c).update(ttl_days=3651))
+    edit("invalid_cycles_zero", prereg_msg, lambda c: pre(c).update(min_weekly_cycles=0))
+    edit(
+        "invalid_no_news_label_not_an_option",
+        prereg_msg,
+        lambda c: pre(c).update(no_news_rule={"label": "maybe", "observable_options": ["yes"]}),
+    )
+    results_msg = "results must have one entry per pre-registered class, in order"
+    edit("invalid_results_order", results_msg, lambda c: seq(c)["results"].reverse(), base=seg)
+    edit("invalid_results_missing_class", results_msg, lambda c: seq(c)["results"].pop(), base=seg)
+    each_msg = "each result has errors at most n"
+    edit(
+        "invalid_delta_not_split", each_msg, lambda c: [r.update(delta=V16_DELTA) for r in seq(c)["results"]], base=seg
+    )
+    edit("invalid_errors_above_n", each_msg, lambda c: seq(c)["results"][0].update(errors=301))
+    huge = v16_base([(None, 1_000_000_001, 0)])
+    bad("invalid_n_above_cap", huge, each_msg)
+    edit(
+        "invalid_record_ref_untyped", "record_range first and last", lambda c: rr(c).update(first="sha256:" + "0" * 64)
+    )
+    edit(
+        "invalid_record_ref_uppercase_hex",
+        "record_range first and last",
+        lambda c: rr(c).update(last=_rec("x").upper()),
+    )
+    range_msg = "record_range: decided equals n"
+    edit("invalid_decided_differs_from_n", range_msg, lambda c: rr(c).update(decided=2499))
+    edit("invalid_tested_differs_from_results", range_msg, lambda c: rr(c).update(tested=301))
+    edit("invalid_audit_n_differs", range_msg, lambda c: c["audit"].update(n=299))
+    edit("invalid_revision_order", range_msg, lambda c: rr(c).update(revision_from=5))
+    labels_msg = "labels: each group sums to tested"
+    edit(
+        "invalid_decider_choice_counted",
+        labels_msg,
+        lambda c: seq(c)["labels"]["basis"].update(action_conditional=299, decider_choice=1),
+    )
+    edit("invalid_basis_sum", labels_msg, lambda c: seq(c)["labels"]["basis"].update(action_conditional=299))
+    edit(
+        "invalid_resolution_sum",
+        labels_msg,
+        lambda c: seq(c)["labels"]["resolution"].update(observed=1),
+    )
+    edit(
+        "invalid_action_conditional_under_ground_truth",
+        labels_msg,
+        lambda c: seq(c)["labels"]["basis"].update(ground_truth=290, action_conditional=10),
+        base=v16_base(basis="ground_truth", rule="no"),
+    )
+    edit(
+        "invalid_no_news_without_rule",
+        labels_msg,
+        lambda c: seq(c)["labels"]["resolution"].update(observed=296, no_news=1, missing_as_error=2),
+    )
+    audit_msg = "audit must be sample at the exploration rate"
+    edit("invalid_audit_rate_differs", audit_msg, lambda c: c["audit"].update(rate=0.5))
+    edit(
+        "invalid_audit_full_label_under_exploration",
+        audit_msg,
+        lambda c: c["audit"].update(mode="full-label", rate=1, propensity_logged=False),
+    )
+    edit(
+        "invalid_audit_sample_under_ground_truth",
+        audit_msg,
+        lambda c: c["audit"].update(mode="sample", rate=0.2, propensity_logged=True),
+        base=v16_base(basis="ground_truth", rule="no"),
+    )
+    dates_msg = "dates: sealed_at <= window.start"
+    edit("invalid_sealed_after_window_start", dates_msg, lambda c: pre(c).update(sealed_at="2026-08-04T00:00:00Z"))
+    edit("invalid_horizon_not_passed", dates_msg, lambda c: rr(c).update(cutoff="2026-11-10T00:00:00Z"))
+    edit("invalid_cutoff_after_fitted_at", dates_msg, lambda c: c.update(fitted_at="2026-11-11T00:00:00Z"))
+    edit("invalid_window_shorter_than_cycles", dates_msg, lambda c: pre(c).update(min_weekly_cycles=11))
+    edit(
+        "invalid_expires_from_window_end",
+        "expires_at must be record_range.cutoff + ttl_days",
+        lambda c: c.update(expires_at="2027-01-10T00:00:00Z"),
+    )
+
+    edit(
+        "invalid_cutoff_before_resolution_window",
+        dates_msg,
+        lambda c: rr(c).update(cutoff="2026-11-11T12:00:00Z"),  # the horizon passed, the window + horizon has not
+    )
+    # §2.7: levels below 10^-12, dates past 9999 and leap seconds are refused, not computed
+    floor_msg = "alpha and delta / K must each be at least 10^-12"
+    edit(
+        "invalid_delta_below_floor",
+        floor_msg,
+        lambda c: [c.update(delta=1e-308), *(r.update(delta=1e-308) for r in seq(c)["results"])],
+    )
+    edit("invalid_tail_level_below_floor", prereg_msg, lambda c: pre(c).update(tail_level=1e-308))
+    edit(
+        "invalid_expires_past_9999",
+        "expires_at must be record_range.cutoff + ttl_days",
+        lambda c: [rr(c).update(cutoff="9999-12-01T00:00:00Z"), c.update(fitted_at="9999-12-01T06:00:00Z")],
+    )
+    edit(
+        "invalid_window_end_past_9999",
+        dates_msg,
+        lambda c: [
+            pre(c).update(sealed_at="9999-10-19T00:00:00Z"),
+            c["window"].update(start="9999-10-21T00:00:00Z", end="9999-12-30T00:00:00Z"),
+        ],
+    )
+    leap_msg = "a v1.6 date has no leap second"
+    edit(
+        "invalid_leap_second_cutoff",
+        leap_msg,
+        lambda c: [rr(c).update(cutoff="2026-11-11T23:59:60Z"), c.update(expires_at="2027-02-09T23:59:60Z")],
+    )
+
+    # §2.7: the exploration draw (§1.7)
+    def exp(c: dict[str, Any]) -> Any:
+        return c["sequential"]["preregistration"]["exploration"]
+
+    explore_msg = "under exploration:"
+    edit("invalid_salt_mismatch", "does not match salt_commitment", lambda c: exp(c).update(salt="0" * 64))
+    edit("invalid_salt_null", "reveals its salt", lambda c: exp(c).update(salt=None))
+    edit("invalid_salt_uppercase", "reveals its salt", lambda c: exp(c).update(salt=V16_SALT.upper()))
+    edit("invalid_salt_commitment_form", explore_msg, lambda c: exp(c).update(salt_commitment=V16_SALT))
+    edit("invalid_exploration_null", explore_msg, lambda c: pre(c).update(exploration=None))
+    edit("invalid_bucket_version", explore_msg, lambda c: exp(c).update(bucket_version="bp1"))
+    edit("invalid_unit_subject", explore_msg, lambda c: exp(c).update(unit="subject"))
+    edit("invalid_unit_source", explore_msg, lambda c: exp(c).update(unit_source="subject_id"))
+    edit("invalid_unit_key_id_under_decision_id", explore_msg, lambda c: exp(c).update(unit_key_id="unit-key-1"))
+    edit(
+        "invalid_unit_key_id_missing",
+        explore_msg,
+        lambda c: exp(c).update(unit_source="business_event_id", unit_key_id=None),
+    )
+    edit("invalid_experiment_id_charset", explore_msg, lambda c: exp(c).update(experiment_id="exp 1"))
+    edit("invalid_resolution_window_null", explore_msg, lambda c: pre(c).update(resolution_window_hours=None))
+    edit(
+        "invalid_resolution_window_longer_than_horizon",
+        explore_msg,
+        lambda c: pre(c).update(resolution_window_hours=24 * V16_HORIZON + 1),
+    )
+    edit(
+        "invalid_rate_not_whole_basis_points",
+        explore_msg,
+        lambda c: [pre(c).update(exploration_rate=0.20005), c["audit"].update(rate=0.20005)],
+    )
+    gt = v16_base(basis="ground_truth", rule="no")
+    gt_null = "under ground_truth, exploration and resolution_window_hours are null"
+    edit(
+        "invalid_exploration_under_ground_truth",
+        gt_null,
+        lambda c: pre(c).update(exploration=copy.deepcopy(exp(v16_base()))),
+        base=gt,
+    )
+    edit(
+        "invalid_resolution_window_under_ground_truth",
+        gt_null,
+        lambda c: pre(c).update(resolution_window_hours=24),
+        base=gt,
+    )
+    edit("invalid_model_verification", prereg_msg, lambda c: pre(c).update(model_verification="trusted"))
+    edit(
+        "invalid_eligibility_unsorted",
+        prereg_msg,
+        lambda c: pre(c).update(eligibility=["max_amount", "country_list"]),
+    )
+    edit("invalid_eligibility_charset", prereg_msg, lambda c: pre(c).update(eligibility=["max amount"]))
+
+    # §2.7: per-class status counts, re-scores and the reconciliation
+    edit(
+        "invalid_status_sum",
+        each_msg,
+        lambda c: seq(c)["results"][0]["status"].update(answered=296),
+    )
+    edit("invalid_rescored_above_n", each_msg, lambda c: seq(c)["results"][0].update(rescored=301))
+    edit(
+        "invalid_rescored_under_receipt",
+        each_msg,
+        lambda c: seq(c)["results"][0].update(rescored=1),
+        base=v16_base(verification="receipt"),
+    )
+
+    def rec(c: dict[str, Any]) -> Any:
+        return c["sequential"]["reconciliation"]
+
+    gt_msg = gt_msg_early = "under ground_truth: no not_executed"
+    rec_msg = "reconciliation: unclassifiable, duplicates, pre_known and erased at most their limits"
+    u_base = v16_base(unclassified, by="segment", field="region", unclassifiable=2)
+    edit(
+        "invalid_unclassifiable_above_limit",
+        rec_msg,
+        lambda c: pre(c)["limits"].update(unclassifiable=1),
+        base=u_base,
+    )
+    edit(
+        "invalid_unclassifiable_above_errors",
+        rec_msg,
+        lambda c: rec(c).update(unclassifiable=5),  # at its limit, but above the class's 4 errors
+        base=v16_base([(None, first_crossing(4, V16_ALPHA, V16_DELTA), 4)]),
+    )
+    edit("invalid_draws_sum", rec_msg, lambda c: rec(c)["draws"].update(unsealed=10))
+    edit("invalid_lost_draws_above_limit", rec_msg, lambda c: rec(c)["draws"].update(lost=1))
+    edit("invalid_tail_status_sum", rec_msg, lambda c: rec(c)["tail"].update(selected=159))
+    # the statistics review's fields (spec v1.6 §1.1, §1.3, §1.6, §2.3, §2.5, §2.6)
+    edit("invalid_duplicates_above_limit", rec_msg, lambda c: rec(c).update(duplicates=4))
+    edit("invalid_pre_known_above_limit", rec_msg, lambda c: rec(c).update(pre_known=3))
+    edit("invalid_erased_above_limit", rec_msg, lambda c: rec(c).update(erased=3))
+    edit("invalid_pauses_above_budget_count", rec_msg, lambda c: rec(c)["pauses"].update(count=3))
+    edit("invalid_pauses_above_budget_seconds", rec_msg, lambda c: rec(c)["pauses"].update(seconds=86401))
+    edit(
+        "invalid_pauses_longer_than_window",
+        dates_msg,
+        lambda c: [pre(c)["pause_budget"].update(seconds=7_000_000), rec(c)["pauses"].update(seconds=6_048_001)],
+    )
+    edit("invalid_fidelity_checked_above_sample", rec_msg, lambda c: rec(c).update(fidelity_checked=51))
+    edit("invalid_fidelity_checked_short_of_sample", rec_msg, lambda c: rec(c).update(fidelity_checked=49))
+    edit(
+        "invalid_rescored_untested_under_receipt",
+        rec_msg,
+        lambda c: rec(c).update(rescored_untested=1),
+        base=v16_base(verification="receipt"),
+    )
+    edit("invalid_tail_errors_above_resolved", rec_msg, lambda c: rec(c)["tail"].update(resolved=2, errors=3))
+    edit(
+        "invalid_lost_draw_not_charged",
+        rec_msg,
+        lambda c: [pre(c)["limits"].update(lost_draws=1), rec(c)["draws"].update(lost=1)],
+    )  # a lost draw is an unsealed unit of every class: unsealed stays 0 here
+    lost_one = v16_base()
+    pre(lost_one)["limits"].update(lost_draws=1)
+    rec(lost_one)["draws"].update(lost=1)
+    r0 = seq(lost_one)["results"][0]
+    r0["unsealed"] = 1
+    r0["status"]["answered"] -= 1
+    ok("valid_lost_draw_charged", lost_one)
+    edit(
+        "invalid_lost_draw_above_errors",
+        rec_msg,
+        lambda c: [
+            pre(c)["limits"].update(lost_draws=6),
+            rec(c)["draws"].update(lost=6),
+            seq(c)["results"][0].update(unsealed=6),
+            seq(c)["results"][0]["status"].update(answered=seq(c)["results"][0]["status"]["answered"] - 6),
+        ],
+    )
+    tail_msg = "the tail monitor tripped"
+    edit("invalid_tail_monitor_tripped", tail_msg, lambda c: rec(c)["tail"].update(resolved=120, errors=18))
+    edit("invalid_tail_level_one", prereg_msg, lambda c: pre(c).update(tail_level=1.0))
+    edit("invalid_fidelity_sample_zero_under_recompute", prereg_msg, lambda c: pre(c).update(fidelity_sample=0))
+    edit(
+        "invalid_fidelity_sample_under_receipt",
+        prereg_msg,
+        lambda c: pre(c).update(fidelity_sample=1),
+        base=v16_base(verification="receipt"),
+    )
+    edit("invalid_max_window_below_cycles", prereg_msg, lambda c: pre(c).update(max_window_days=27))
+    edit("invalid_adjudication_days_above_limit", prereg_msg, lambda c: pre(c).update(adjudication_days=366))
+    edit(
+        "invalid_observable_options_empty",
+        prereg_msg,
+        lambda c: pre(c)["no_news_rule"].update(observable_options=[]),
+        base=v16_base(rule="yes"),
+    )
+    edit(
+        "invalid_observable_option_not_an_option",
+        prereg_msg,
+        lambda c: pre(c)["no_news_rule"].update(observable_options=["maybe"]),
+        base=v16_base(rule="yes"),
+    )
+    edit(
+        "invalid_observable_options_unsorted",
+        prereg_msg,
+        lambda c: pre(c)["no_news_rule"].update(observable_options=["yes", "no"]),
+        base=v16_base(rule="yes"),
+    )
+    edit("invalid_window_longer_than_max", dates_msg, lambda c: pre(c).update(max_window_days=69))
+    edit(
+        "invalid_cutoff_before_adjudication",
+        dates_msg,
+        lambda c: pre(c).update(adjudication_days=1),
+    )
+    edit(
+        "invalid_unsealed_status_sum",
+        each_msg,
+        lambda c: seq(c)["results"][0].update(unsealed=1),  # the status count still sums to n
+    )
+    edit(
+        "invalid_unsealed_under_ground_truth",
+        gt_msg_early,
+        lambda c: [
+            seq(c)["results"][0].update(unsealed=1),
+            seq(c)["results"][0]["status"].update(answered=seq(c)["results"][0]["status"]["answered"] - 1),
+        ],
+        base=v16_base(basis="ground_truth", rule="no"),
+    )
+    edit(
+        "invalid_adjudicated_above_contested",
+        labels_msg,
+        lambda c: seq(c)["labels"].update(contested=1, adjudicated=2),
+    )
+    edit(
+        "invalid_unadjudicated_above_missing",
+        labels_msg,
+        lambda c: seq(c)["labels"].update(contested=3, adjudicated=0),
+        base=v16_base(rule="yes"),
+    )
+    contested = v16_base()
+    seq(contested)["labels"].update(contested=4, adjudicated=2)
+    ok("valid_contested_labels", contested)
+    edit(
+        "invalid_pre_known_above_tested",
+        range_msg,
+        lambda c: [pre(c)["limits"].update(pre_known=10**6), rec(c).update(pre_known=301)],
+    )
+    edit(
+        "invalid_results_sum_ignores_unclassifiable",
+        range_msg,
+        lambda c: rec(c).update(unclassifiable=1),
+        base=u_base,
+    )
+    edit("invalid_health_digest", "health_digest", lambda c: rec(c).update(health_digest="sha256:" + "A" * 64))
+    edit(
+        "invalid_outcome_source_table",
+        "outcome_source",
+        lambda c: rr(c).update(outcome_source={"table": "lake outcomes", "snapshot_id": "1"}),
+    )
+    edit(
+        "invalid_outcome_source_snapshot",
+        "outcome_source",
+        lambda c: rr(c).update(outcome_source={"table": "lake.outcomes", "snapshot_id": "12345678901234567890"}),
+    )
+    edit(
+        "invalid_not_executed_under_ground_truth",
+        gt_msg,
+        lambda c: seq(c)["labels"]["resolution"].update(
+            observed=seq(c)["labels"]["resolution"]["observed"] - 1, not_executed=1
+        ),
+        base=gt,
+    )
+    edit(
+        "invalid_explore_refused_under_ground_truth",
+        gt_msg,
+        lambda c: seq(c)["results"][0]["status"].update(answered=297, explore_refused=1),
+        base=gt,
+    )
+    edit("invalid_draws_under_ground_truth", gt_msg, lambda c: rec(c)["draws"].update(answered=1, unsealed=1), base=gt)
+    edit(
+        "invalid_tail_selected_under_ground_truth",
+        gt_msg,
+        lambda c: rec(c)["tail"].update(selected=1, status={**STATUS_ZERO, "answered": 1}),
+        base=gt,
+    )
+
+    # the fields of another spec
+    missing = v16_base()
+    del missing["sequential"]
+    bad("invalid_missing_sequential", missing, "requires `sequential`")
+    in_v15 = make_base(ct.SPEC_V1_5)
+    in_v15["sequential"] = copy.deepcopy(v16_base()["sequential"])
+    bad("invalid_sequential_in_v1_5", in_v15, "unknown field `sequential`")
+    edit("invalid_unknown_sequential_field", "unknown field", lambda c: seq(c).update(ucb=0.04))
+    edit("invalid_unknown_result_field", "unknown field", lambda c: seq(c)["results"][0].update(ucb=0.04))
+
+    # the tenant, key, signed bytes and the expected flow and environment (spec v1.6 §3, §4)
+    v15_ok = ct.sign(make_base(ct.SPEC_V1_5), KEY)
+    out["invalid_v1_5_certificate"] = (v15_ok, op, False, "verify_sequential verifies a decision-certificate.v1.6")
+    body = {k: v for k, v in v16_base().items() if k != "signature"}
+    body["signer_key_id"] = ct.key_id(KEY.public_key())
+    v15_framed = {
+        **body,
+        "signature": ct.b64url(KEY.sign(f"{ct.CONTEXTS[ct.SPEC_V1_5]}\n{TENANT}\n".encode() + ct.canonical(body))),
+    }
+    bad("invalid_signed_with_v1_5_context", {}, "signature", signed=v15_framed)
+    bad("invalid_signature_over_bare_jcs", {}, "signature", signed=sign_bare(v16_base(), KEY))
+    whole = {
+        **body,
+        "signature": ct.b64url(KEY.sign(f"{ct.CONTEXTS[ct.SPEC_V1_6]}\n{TENANT}\n".encode() + ct.canonical(body))),
+    }  # the v1.6 prefix over the whole JCS, not its digest: not the v1.6 signed message (spec v1.6 §3)
+    bad("invalid_signed_over_whole_document", {}, "signature", signed=whole)
+    bad("invalid_prefix_for_another_tenant", v16_base(), "signature", tenant="other-bank")
+    other = v16_base()
+    other["tenant"] = "other-bank"
+    bad("invalid_wrong_tenant", other, "is for tenant other-bank")
+    bad("invalid_key_not_in_tenant_set", v16_base(), "not a trusted key", key=OTHER)
+    bad("invalid_operator_key_on_hosted_cert", hosted, "may not sign in this mode")
+    bad("invalid_wrong_flow", v16_base(), "is for flow loan-intake")
+    expect["invalid_wrong_flow"] = (TENANT, "card-disputes", ENV)
+    bad("invalid_wrong_env", v16_base(), "is for environment live")
+    expect["invalid_wrong_env"] = (TENANT, FLOW, "sandbox")
+    tampered = ct.sign(v16_base(), KEY)
+    tampered["sequential"]["results"][0]["errors"] = 4  # fewer errors after signing: still crosses, never verifies
+    out["invalid_tampered_errors"] = (tampered, op, False, "signature")
+
+    result = {}
+    for name, (cert, trusted, valid, error) in out.items():
+        t, flow, env = expect.get(name, (TENANT, FLOW, ENV))
+        body = {k: v for k, v in cert.items() if k != "signature"}
+        result[name] = {
+            "name": name,
+            "certificate": cert,
+            "tenant": t,
+            "flow": flow,
+            "env": env,
+            "keys": trusted,
+            "body_jcs_b64": base64.b64encode(ct.canonical(body)).decode(),
+            "certificate_id": ct.certificate_id(cert),
+            "valid": valid,
+            "error": error,
+        }
+    return result
+
+
+def v16_mutations() -> list[dict[str, Any]]:
+    """Signed v1.6 certificates the schema rejects, one per field and edit, from a segment-class certificate and,
+    for `signer`, a hosted one."""
+    fx = v16_fixtures()
+    schema = ct.schema(ct.SPEC_V1_6)
+    out = []
+    for start, key, only in [("valid_segment_classes", KEY, None), ("valid_hosted", HOSTED, "signer")]:
+        cert0 = fx[start]["certificate"]
+        body0 = {k: v for k, v in cert0.items() if k not in ("signature", "signer_key_id")}
+        out += _mutated(body0, key, only, schema, ct.SPEC_V1_6)
+    return out
+
+
+def _v16_set(root: Path) -> dict[Path, str]:
+    files = {root / f"{n}.json": json.dumps(f, indent=2, ensure_ascii=False) + "\n" for n, f in v16_fixtures().items()}
+    m = {
+        "tenant": TENANT,
+        "flow": FLOW,
+        "env": ENV,
+        "keys": {**moded(keys(KEY)), **moded(keys(HOSTED), HOST)},
+        "cases": v16_mutations(),
+    }
+    assert len(m["cases"]) > 150
+    files[root / "mutations" / "schema_invalid.json"] = json.dumps(m, indent=1, ensure_ascii=False) + "\n"
+    return files
 
 
 def _set(spec: str, root: Path) -> dict[Path, str]:
@@ -766,7 +1551,8 @@ def rendered() -> dict[Path, str]:
     v13 = _with_manifest(_set(ct.SPEC_V1_3, V13), V13)
     v14 = _with_manifest(_set(ct.SPEC_V1_4, V14), V14)
     v15 = _with_manifest(_set(ct.SPEC_V1_5, V15), V15)
-    return {**files, **v11, **v12, **v13, **v14, **v15}
+    v16 = _with_manifest(_v16_set(V16), V16)
+    return {**files, **v11, **v12, **v13, **v14, **v15, **v16}
 
 
 def main() -> int:

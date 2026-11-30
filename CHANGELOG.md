@@ -1,13 +1,59 @@
 # Changelog
 
-All notable changes to this repository. The spec (`decision-certificate.v1`, `v1.1`, `v1.2`, `v1.3`, `v1.4` and `v1.5`, all
+All notable changes to this repository. The spec (`decision-certificate.v1`, `v1.1`, `v1.2`, `v1.3`, `v1.4`, `v1.5` and `v1.6`, all
 frozen) is versioned separately; this log covers the crate, the verifiers, the fixtures and the docs.
 
-## 0.9.1 — unreleased (tag `v0.9.1` on the merge commit)
+## 0.10.0 — 2026-11-30 (tag `v0.10.0`)
 
+`decision-certificate.v1.6` (**frozen** 2026-11-30): a sequential, anytime-valid measurement per (tenant, flow,
+environment), counted over the decisions of an attempt. v1 to v1.5 are unchanged, and so are their fixtures and
+verdicts.
+
+- **Format review before the freeze.** Each finding that could give two implementations different verdicts is now
+  fixed in the spec, the schema and both verifiers, with a negative fixture:
+  - `alpha`, δ_c and `tail_level` must be at least 10⁻¹². Below that, the recipe's 19 ÷ level leaves binary64's
+    range, and the verifiers did not terminate.
+  - A date sum past `9999-12-31T23:59:59Z` is refused. The crate panicked on it, and Python raised a non-verdict
+    error.
+  - v1.6 dates carry no leap second.
+  - The draw compares integers, *bucket* < *r* basis points. It is never a floating-point product.
+  - `explore_draws.json` gains a selection boundary at *r* = 51 and unit digest vectors. The Rust tests recompute
+    both, the HMAC included.
+  - The text now states the expected flow and environment form, says `snapshot_id` is opaque, and drops the
+    supported-signer list as a freeze condition. AWS KMS pure Ed25519 was checked with real signatures (`interop/kms-ed25519/`, DECISIONS V16-33).
 - `ed25519-dalek` 3 (from 2), which brings `curve25519-dalek` 5.1 and clears RUSTSEC-2026-0620 (the AVX-512
   backend; this crate never enabled it, but the advisory covers every 4.x). No API, fixture or verdict change;
   `cargo deny check` passes for the crate and the wasm build.
+
+- **Spec** `spec/decision-certificate.v1.6.md` and its schema: units (a decision or a business event) and their
+  resolution within a resolution window, seven sealed statuses with per-class status counts, re-scoring,
+  eligibility, unclassifiable units charged to every class, the mature-prefix stop and the tail after it, the
+  reconciliation of draws, the exploration draw (bp2) with its salt commitment and reveal, an optional outcome
+  source, and a fixed-size signed message (`… tenant 0x0A SHA-256(JCS(body))`).
+- **Verifiers**: `verify_sequential` and `verify_sequential_document` (Rust), `verify_sequential` (Python), and
+  `verifySequentialDocument` (npm). Each checks the revealed salt against its commitment and every count
+  against the pre-registration. `explore_bucket` and `salt_commitment` are exported from both packages. The npm
+  package gains the error names `WrongFlow` and `WrongEnv`.
+- **CLI**: `decision-cert verify … --tenant T --flow F --env E` (Rust and Python) verifies a v1.6 certificate.
+- **Fixtures**: `fixtures/v1.6/`, and the counting vectors
+  `fixtures/v1.6-counting/` from the reference counter `decision_cert.issue.sequential`
+  (`tools/gen_counting_vectors.py`, checked in CI).
+- **Statistics review (2026-11-30)** folded into the draft: the null restated as an average over the joint past;
+  outcomes by receipt time and after the decision; pre-known units, duplicate cases, unsealed and lost draws and
+  erasures charged as errors and limited; a label-resolution contract with adjudication; observable options for
+  no-news; bound re-scores with a fidelity sample; the tail monitor (a tripped monitor refuses issuance); a pause
+  budget and a maximum window. New fields: `preregistration.{fidelity_sample, adjudication_days, max_window_days,
+  pause_budget, tail_level}`, `limits.{duplicates, pre_known, erased}`, `no_news_rule.observable_options`,
+  `results[].unsealed`, `labels.{contested, adjudicated}`, `reconciliation.{duplicates, pre_known, erased,
+  rescored_untested, fidelity_checked, pauses}`, `tail.{resolved, errors}`; a thirteenth `data_hash` row entry.
+  `tail_trips` is exported from both packages. `fixtures/v1.6/` is now 146 documents; the counting
+  vectors cover each new rule and its boundaries, and an independent second counter reproduces them.
+- **Per-tenant unit key** (owner, 2026-11-30): the business-event unit digest is HMAC-SHA-256 under the tenant's
+  unit key over `"decision-cert.unit.v1"` ‖ LF ‖ tenant ‖ LF ‖ business event id, named by the new
+  `exploration.unit_key_id` (null under `decision_id` units), replacing the draft's per-subject key. An issuer refuses
+  an attempt with no unit key id or with an exclusion ledger keyed under another key id.
+
+## 0.9.1 — 2026-11-20 (tag `v0.9.1`)
 
 Release pipeline only; no code, spec, fixture or verdict change from 0.9.0. The first npm release: 0.9.0's npm
 job ran on a self-hosted runner, and npm refuses provenance from one (E422), so 0.9.0 is on crates.io and PyPI

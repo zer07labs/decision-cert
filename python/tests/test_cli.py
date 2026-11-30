@@ -88,6 +88,29 @@ def cases(tmp: Path) -> list[tuple[str, list[str], int]]:
     out.append(("v1.5-set-v1.4-cert-without-tenant", ["verify", str(cert), "--keys", str(keys), "--now", NOW], 0))
     v15, _ = split_fixture(tmp, "v1.5/valid_operator")
     out.append(("v1.5-cert-without-tenant", ["verify", str(v15), "--keys", str(keys), "--now", NOW], 1))
+    # v1.6: each file verified for its expected tenant, flow and environment, at its own fitted_at
+    for p in sorted((FIXTURES / "v1.6").glob("*.json")):
+        f = json.loads(p.read_text(encoding="utf-8"))
+        cert, keys = split_fixture(tmp, f"v1.6/{p.stem}")
+        at = f["certificate"].get("fitted_at") if isinstance(f["certificate"], dict) else None
+        scope = ["--tenant", f["tenant"], "--flow", f["flow"], "--env", f["env"]]
+        args = ["verify", str(cert), "--keys", str(keys), *scope, "--now", at if isinstance(at, str) else NOW]
+        out.append((f"v1.6/{p.stem}", args, 0 if f["valid"] else 1))
+    cert, keys = split_fixture(tmp, "v1.6/valid_basic")
+    fitted = json.loads((FIXTURES / "v1.6" / "valid_basic.json").read_text(encoding="utf-8"))["certificate"][
+        "fitted_at"
+    ]
+    base = ["verify", str(cert), "--keys", str(keys), "--now", fitted]
+    out += [
+        ("v1.6-without-flow", [*base, "--tenant", "acme-bank"], 1),  # verify_for_tenant refuses a v1.6 certificate
+        ("v1.6-other-flow", [*base, "--tenant", "acme-bank", "--flow", "other", "--env", "live"], 1),
+        ("v1.6-other-env", [*base, "--tenant", "acme-bank", "--flow", "loan-intake", "--env", "sandbox"], 1),
+        ("v1.6-flow-without-env", [*base, "--tenant", "acme-bank", "--flow", "loan-intake"], 2),
+        ("v1.6-env-without-flow", [*base, "--tenant", "acme-bank", "--env", "live"], 2),
+        ("v1.6-flow-without-tenant", [*base, "--flow", "loan-intake", "--env", "live"], 2),
+    ]
+    v16_5 = ["verify", str(v15), "--keys", str(split_fixture(tmp, "v1.5/valid_operator")[1]), "--now", NOW]
+    out.append(("v1.5-cert-with-flow", [*v16_5, "--tenant", "acme-bank", "--flow", "loan-intake", "--env", "live"], 1))
     return out
 
 
