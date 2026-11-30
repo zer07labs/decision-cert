@@ -8,5 +8,84 @@
       "script": "contract/scripts/golden_gate.py"
     }
   },
-  "groups": []
+  "groups": [
+    {
+      "name": "branchpoint_bp2_bucket",
+      "sha256": "15a340d09f3114971ecaf4f45323f1e2d1ad4b3ccd09fb57e6c1e3108433fe9a",
+      "copies": {
+        "seam-runtime": [
+          "fixtures/branchpoint_bucket_golden.json"
+        ],
+        "seam-control-plane": [
+          "contract/vendor/seam-runtime/fixtures/branchpoint_bucket_golden.json"
+        ],
+        "decision-api": [
+          "contract/golden/branchpoint-bp2/branchpoint_bucket_golden.json"
+        ],
+        "decision-cert": [
+          "contract/vendor/branchpoint-bp2/branchpoint_bucket_golden.json"
+        ]
+      }
+    },
+    {
+      "name": "decision_api_gate_response_v2",
+      "sha256": "a5d08aceb3966be7074c01c6f45037dce42553fb04cf0f36ece451d99f1ad0f8",
+      "copies": {
+        "decision-api": [
+          "contract/golden/decision-api-gate-response-v2/gate_response_v2_golden.json"
+        ],
+        "seam-runtime": [
+          "fixtures/decision_api_gate_response_v2_golden.json"
+        ],
+        "decision-cert": [
+          "contract/vendor/decision-api/decision-api-gate-response-v2/gate_response_v2_golden.json"
+        ]
+      }
+    },
+    {
+      "name": "decision_cert_v16_fixtures",
+      "sha256": "8abf106e44fc48bdab5c63aaf6d96c54fb20d8a25f5407eeef9d36225152cb27",
+      "copies": {
+        "decision-cert": [
+          "fixtures/v1.6/FIXTURES.sha256"
+        ],
+        "decision-api": [
+          "tests/fixtures/cert_conformance/v1.6/FIXTURES.sha256"
+        ],
+        "seam-runtime": [
+          "fixtures/decision-cert/v1.6/FIXTURES.sha256"
+        ],
+        "seam-control-plane": [
+          "contract/vendor/decision-cert/v1.6/FIXTURES.sha256"
+        ]
+      }
+    },
+    {
+      "name": "decision_cert_v16_counting",
+      "sha256": "b072f6ce091ab026e69e2e1c2b8552401ff7fe831e221ddc1e2d0ea4cc560a6c",
+      "copies": {
+        "decision-cert": [
+          "fixtures/v1.6-counting/COUNTING.sha256"
+        ],
+        "decision-api": [
+          "tests/fixtures/cert_conformance/v1.6-counting/COUNTING.sha256"
+        ]
+      }
+    },
+    {
+      "name": "explore_draw_vectors",
+      "sha256": "4a9bc2ccf376fef2182753dc7fa6f94f9f51d3a55b18d2adac67de41f948abe6",
+      "copies": {
+        "decision-cert": [
+          "fixtures/v1.6-counting/explore_draws.json"
+        ],
+        "decision-api": [
+          "tests/fixtures/cert_conformance/v1.6-counting/explore_draws.json"
+        ],
+        "seam-control-plane": [
+          "contract/vendor/decision-cert/v1.6-counting/explore_draws.json"
+        ]
+      }
+    }
+  ]
 }

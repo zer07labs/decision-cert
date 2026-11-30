@@ -1,0 +1,76 @@
+{
+  "_comment": "Branchpoint bp2 bucket + unit_tag golden (seam-runtime is the source copy for the seam hub golden manifest). Produced by scripts/branchpoint_bucket_golden.py --write from the spec formulas and checked by the seamd branchpoint unit tests. key_hex is a TEST key. Units are hashed as their UTF-8 bytes (unit_utf8_hex), no normalisation. Never edit by hand: a changed value is a changed allocation or unit_tag for every sealed record.",
+  "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "tenant": "t-golden",
+  "experiment_id": "01JBP9000000000000000000AB",
+  "salt_domain": "seam.branchpoint.bucket-salt.v1",
+  "bucket_msg_prefix": "bp2\n",
+  "unit_tag_msg_prefix": "bp2-tag\n",
+  "buckets": 10000,
+  "salt_e": "4dea7cc2f92db912951a9b38c1453cd31a9c016f357c15c987961849597f1429",
+  "units": [
+    {
+      "case": "ascii",
+      "unit": "subj-a",
+      "unit_utf8_hex": "7375626a2d61",
+      "unit_tag": "1f4325633abbe406540e2c951f5a30db",
+      "bucket": 6314
+    },
+    {
+      "case": "ascii",
+      "unit": "subj-b",
+      "unit_utf8_hex": "7375626a2d62",
+      "unit_tag": "88ef0d78ac45f2ef77c3ac13dbafed93",
+      "bucket": 9126
+    },
+    {
+      "case": "ascii",
+      "unit": "dec:t-golden:s1",
+      "unit_utf8_hex": "6465633a742d676f6c64656e3a7331",
+      "unit_tag": "16f50d3d18f4a582b0633d8cab02c9a4",
+      "bucket": 4309
+    },
+    {
+      "case": "edge-bucket-0",
+      "unit": "edge-1870",
+      "unit_utf8_hex": "656467652d31383730",
+      "unit_tag": "439f35f0ce81f9c1281921be03f6f7a1",
+      "bucket": 0
+    },
+    {
+      "case": "edge-bucket-9999",
+      "unit": "edge-1081",
+      "unit_utf8_hex": "656467652d31303831",
+      "unit_tag": "463af54c7cd209e7447e4a9b0fa6d803",
+      "bucket": 9999
+    },
+    {
+      "case": "utf8-2byte-nfc",
+      "unit": "subj-\u00e9",
+      "unit_utf8_hex": "7375626a2dc3a9",
+      "unit_tag": "0e7374749c66191a5d5ee7015d8f16a0",
+      "bucket": 9729
+    },
+    {
+      "case": "utf8-2byte-nfd",
+      "unit": "subj-e\u0301",
+      "unit_utf8_hex": "7375626a2d65cc81",
+      "unit_tag": "8c1299f46b898ebc2acf33e4c59abc76",
+      "bucket": 233
+    },
+    {
+      "case": "utf8-3byte",
+      "unit": "\u7528\u6237-42",
+      "unit_utf8_hex": "e794a8e688b72d3432",
+      "unit_tag": "1030af9faa3714360dda66385db4380c",
+      "bucket": 4771
+    },
+    {
+      "case": "utf8-4byte",
+      "unit": "subj-\ud83d\ude42",
+      "unit_utf8_hex": "7375626a2df09f9982",
+      "unit_tag": "be7aa43079ea953b3020b14301127c62",
+      "bucket": 9694
+    }
+  ]
+}
