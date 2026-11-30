@@ -1,13 +1,29 @@
 # Changelog
 
-All notable changes to this repository. The spec (`decision-certificate.v1`, `v1.1`, `v1.2`, `v1.3`, `v1.4` and `v1.5`, all
+All notable changes to this repository. The spec (`decision-certificate.v1`, `v1.1`, `v1.2`, `v1.3`, `v1.4`, `v1.5` and `v1.6`, all
 frozen) is versioned separately; this log covers the crate, the verifiers, the fixtures and the docs.
 
-## 0.10.0 — unreleased (draft: no tag until the owner approves the v1.6 format)
+## 0.10.0 — 2026-11-30 (tag `v0.10.0`)
 
-The draft `decision-certificate.v1.6`: a sequential, anytime-valid measurement per (tenant, flow, environment),
-counted over the decisions of an attempt. The spec is a draft and is not frozen; fields and verdicts may change
-before the freeze. v1 to v1.5 are unchanged, and so are their fixtures and verdicts.
+`decision-certificate.v1.6` (**frozen** 2026-11-30): a sequential, anytime-valid measurement per (tenant, flow,
+environment), counted over the decisions of an attempt. v1 to v1.5 are unchanged, and so are their fixtures and
+verdicts.
+
+- **Format review before the freeze.** Each finding that could give two implementations different verdicts is now
+  fixed in the spec, the schema and both verifiers, with a negative fixture:
+  - `alpha`, δ_c and `tail_level` must be at least 10⁻¹². Below that, the recipe's 19 ÷ level leaves binary64's
+    range, and the verifiers did not terminate.
+  - A date sum past `9999-12-31T23:59:59Z` is refused. The crate panicked on it, and Python raised a non-verdict
+    error.
+  - v1.6 dates carry no leap second.
+  - The draw compares integers, *bucket* < *r* basis points. It is never a floating-point product.
+  - `explore_draws.json` gains a selection boundary at *r* = 51 and unit digest vectors. The Rust tests recompute
+    both, the HMAC included.
+  - The text now states the expected flow and environment form, says `snapshot_id` is opaque, and drops the
+    supported-signer list as a freeze condition. AWS KMS pure Ed25519 was checked with real signatures (`interop/kms-ed25519/`, DECISIONS V16-33).
+- `ed25519-dalek` 3 (from 2), which brings `curve25519-dalek` 5.1 and clears RUSTSEC-2026-0620 (the AVX-512
+  backend; this crate never enabled it, but the advisory covers every 4.x). No API, fixture or verdict change;
+  `cargo deny check` passes for the crate and the wasm build.
 
 - **Spec** `spec/decision-certificate.v1.6.md` and its schema: units (a decision or a business event) and their
   resolution within a resolution window, seven sealed statuses with per-class status counts, re-scoring,
@@ -37,11 +53,7 @@ before the freeze. v1 to v1.5 are unchanged, and so are their fixtures and verdi
   `exploration.unit_key_id` (null under `decision_id` units), replacing the draft's per-subject key. An issuer refuses
   an attempt with no unit key id or with an exclusion ledger keyed under another key id.
 
-## 0.9.1 — unreleased (tag `v0.9.1` on the merge commit)
-
-- `ed25519-dalek` 3 (from 2), which brings `curve25519-dalek` 5.1 and clears RUSTSEC-2026-0620 (the AVX-512
-  backend; this crate never enabled it, but the advisory covers every 4.x). No API, fixture or verdict change;
-  `cargo deny check` passes for the crate and the wasm build.
+## 0.9.1 — 2026-11-20 (tag `v0.9.1`)
 
 Release pipeline only; no code, spec, fixture or verdict change from 0.9.0. The first npm release: 0.9.0's npm
 job ran on a self-hosted runner, and npm refuses provenance from one (E422), so 0.9.0 is on crates.io and PyPI

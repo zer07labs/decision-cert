@@ -3,7 +3,7 @@
 Format decisions with their reasons. The frozen specs and [`spec/ERRATA.md`](spec/ERRATA.md) are normative; this file
 records why a choice was made, so a later reader does not reopen it without the reason in hand.
 
-## decision-certificate.v1.6 (proposed 2026-11-29; frozen on the owner's approval)
+## decision-certificate.v1.6 (proposed 2026-11-29; frozen 2026-11-30)
 
 Design of record: the decision lifecycle design (tenant × domain), §3 T4/T6, §3.1, §8.3, §9. The design (r1) was
 reviewed before implementation, and these decisions take that review's findings. Entries marked **owner** are listed
@@ -159,3 +159,23 @@ entries record what changed and why.
 - **V16-32. A second implementation of the counting rules.** The vectors came from one counter, so a misreading in it
   would be fixed into them. `python/tests/independent_counter.py` was written from the spec text alone and must
   reproduce every vector; the seven-day stop is also derived by hand.
+
+### The format review before the freeze (2026-11-30)
+
+- **V16-35. Out-of-range inputs are refused, not computed.** A fresh format review found four places where two careful
+  implementations could disagree, or where the oracle itself had no verdict.
+  - `alpha`, δ_c and `tail_level` now have a floor of 10⁻¹² (§2.7). The floor keeps every quantity of the recipe
+    finite; no real attempt runs at a level that small.
+  - A date sum past year 9999 is refused (§2.7). The crate panicked on one, before the signature check.
+  - A `:60` second is refused in every v1.6 date (§2.7). The other choice was to give it an instant, and refusing
+    leaves no convention to agree on.
+  - The draw compares integer basis points (§1.7), because the product `exploration_rate` × 10000 exceeds *r* at 576
+    of the 9999 rates.
+  - Each rule has a negative fixture or a vector, the selection boundary and the unit digest among them.
+- **Accepted as they stand.**
+  - The salt-commitment prefix `"seam.gate.explore.v1"` stays; it is frozen because the decision service already
+    computes it (U7), and it is now a fixed wire constant.
+  - `realized_band` is not recomputed by a verifier: it is the interval the issuer states, and the counts it rests on
+    are checked.
+  - The second counter shares the recipe functions with the package; the recipe itself is cross-checked by the Rust
+    crate on every fixture.

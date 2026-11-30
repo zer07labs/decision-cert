@@ -1,9 +1,7 @@
 # Decision certificate, v1.6
 
-Status: **draft, not frozen.** The independent statistics review of the counting rules is folded into this text
-(2026-11-30). It is frozen on the owner's approval of this format, after a signing check of §3 with real
-key-management signatures. Until then
-the text is under review and nothing issues v1.6. v1.6 is [`decision-certificate.v1.5`](decision-certificate.v1.5.md)
+Status: **frozen** (2026-11-30). The independent statistics review of the counting rules is folded into this text.
+v1.6 is [`decision-certificate.v1.5`](decision-certificate.v1.5.md)
 with one new measurement: a **sequential, anytime-valid** one. The error of the cases a model would automate is
 measured unit by unit, over the records of a pre-registered attempt, by a confidence sequence per class. The
 certificate cites the sealed pre-registration, the exploration draw's commitment and its reveal, and the record range
@@ -436,8 +434,10 @@ every record's draw, as it recomputes `data_hash`.
   *salt* is the 32 raw bytes whose lowercase hex is `salt`. A verifier checks it (§2.6).
 - **The draw** (`bucket_version` `bp2`): *bucket* = the first eight bytes of HMAC-SHA-256(*salt*, `"bp2"` ‖ `0x0A` ‖
   `experiment_id` ‖ `0x0A` ‖ *unit*), read as an unsigned big-endian integer, modulo 10000, where *unit* is the UTF-8
-  of the unit (§1.1: the lowercase hex unit digest, or the decision id). The unit is in the slice when *bucket* <
-  `exploration_rate` × 10000, a whole number of basis points from 1 to 9999.
+  of the unit (§1.1: the lowercase hex unit digest, or the decision id). The unit is in the slice exactly when *bucket* <
+  *r*, where *r* is the whole number of basis points, from 1 to 9999, with `exploration_rate` = *r* ÷ 10000 (§2.3).
+  The comparison is between integers. It is never against a floating-point product such as `exploration_rate` × 10000,
+  which exceeds *r* for some rates (*r* = 51, for one).
 - `unit` is always `"decision"`: one business decision. The salt of a subject-keyed allocation is never revealed, so
   v1.6 does not certify one.
 - Each attempt has a fresh `experiment_id`, so a fresh salt; an experiment id is never reopened or reused.
@@ -541,7 +541,7 @@ the map) are the pre-registered ones by §2.1 and are not repeated here.
 | `first`, `last` | record reference | The first decided record and the stopping unit's first record (§1.6). The post-certification monitor continues from the record after `last`. |
 | `decided` | count | The decided records: equal to `n`. |
 | `tested` | count | The tested units, each unclassifiable unit and each lost draw counted once. |
-| `outcome_source` | object \| null | Where the outcomes were read, for a holder of the store: `{table, snapshot_id}`, `table` 1 to 256 characters of `A-Z a-z 0-9 . _ : / -`, `snapshot_id` a decimal integer (optionally negative) of 1 to 19 digits. It locates; it is not authoritative (the record references and `data_hash` are), and the store may expire or erase what it located, so the evidence pack keeps the extract. Null when not given. |
+| `outcome_source` | object \| null | Where the outcomes were read, for a holder of the store: `{table, snapshot_id}`, `table` 1 to 256 characters of `A-Z a-z 0-9 . _ : / -`, `snapshot_id` an opaque string of 1 to 19 decimal digits, optionally preceded by `-`. It is compared as a string; it is never read as a number and need not fit a 64-bit integer. It locates; it is not authoritative (the record references and `data_hash` are), and the store may expire or erase what it located, so the evidence pack keeps the extract. Null when not given. |
 
 ### 2.5 `sequential.labels`
 
@@ -582,12 +582,15 @@ As v1.5 (§2: tenant and signer, and every v1.4 check, with the automated block 
 - The pre-registration's ranges (§2.3); `no_news_rule.label` is one of `options`, and its `observable_options`
   non-empty, distinct, each one of `options` and sorted bytewise; `eligibility` distinct and sorted bytewise;
   `max_window_days` ≥ 7 · `min_weekly_cycles`; `fidelity_sample` ≥ 1 under `recompute` and 0 under `receipt`;
-  `tail_level` in (0, 1).
+  `tail_level` in [10⁻¹², 1).
 - **Exploration.** Under `exploration`: `exploration` not null; `exploration_rate` a whole number of basis points
   (§2.3); `resolution_window_hours` not null and at most 24 · `label_horizon_days`; `unit_key_id` null under
   `decision_id` units and a reference string under `business_event_id` units (§1.1); `salt` not null; and
   `salt_commitment` = `sha256:` + hex SHA-256(`"seam.gate.explore.v1"` ‖ `0x0A` ‖ *salt*) (§1.7). Under
   `ground_truth`: `exploration` and `resolution_window_hours` null.
+- **Levels.** `alpha`, δ_c = `delta` ÷ `K` and `tail_level` are each at least 10⁻¹² (compared as binary64). Below that,
+  19 ÷ δ_c, 19 ÷ `tail_level` or the tail's rⱼ can leave binary64's finite range, and the recipe (§1.3) is undefined.
+  The check runs before the recipe.
 - `results`: one entry per class, in order, each `value` the class's (null for `none`); 0 ≤ `errors` ≤ `n` ≤ 10⁹;
   each `delta` equal to `delta` ÷ `K` (one IEEE-754 division); each `status` summing to `n` − `unsealed`; each
   `unsealed` at least `draws.lost`; each `rescored` at most `n`, and 0 when `model_verification` is `receipt`; and
@@ -596,7 +599,7 @@ As v1.5 (§2: tenant and signer, and every v1.4 check, with the automated block 
   + `draws.lost` at most every class's `errors`; `pre_known` and `erased` at most `tested`; `draws.answered` =
   `draws.sealed` + `draws.unsealed`; `draws.lost` ≤ `limits.lost_draws`; `rescored_untested` and `fidelity_checked` 0
   under `receipt`; `fidelity_checked` = `fidelity_sample` and ≤ `n`; `pauses.count` and `pauses.seconds` within
-  `pause_budget`, and `pauses.seconds` at most the window's length; each `tail.status` summing to at most
+  `pause_budget`, and `pauses.seconds` at most the window's length; `tail.status` summing to at most
   `tail.selected`; `tail.errors` ≤ `tail.resolved`; and the **tail monitor does not trip** on (`tail.resolved`,
   `tail.errors`) at `tail_level` (§1.3).
 - `record_range`: `decided` = `n`; `tested` = `audit.n`; Σ `results[].n` = `tested` + (`K` − 1) · (`unclassifiable` +
@@ -610,6 +613,10 @@ As v1.5 (§2: tenant and signer, and every v1.4 check, with the automated block 
   `draws` count, every `unsealed` and `tail.selected` are 0.
 - `audit` as §2.1 for the basis.
 - `expires_at` = `cutoff` + `ttl_days` days, exactly.
+- **Dates.** `sealed_at`, `window.start`, `window.end`, `cutoff`, `fitted_at` and `expires_at` carry no leap second.
+  A seconds field of `60` is refused, because v1.6's date arithmetic has no convention for one. Every sum in these
+  checks is exact arithmetic on instants. A sum later than `9999-12-31T23:59:59Z` is not a representable time: a
+  certificate whose check needs one is refused (it can't satisfy the check).
 - A v1.6 certificate without `sequential` is refused; a v1 to v1.5 certificate with it is refused as having an
   unknown field.
 
@@ -644,10 +651,10 @@ and the lifecycle signs it with the tenant's own key held in a key-management se
 size limit (AWS KMS `Sign` with `MessageType: RAW` takes at most 4,096 bytes). A digest keeps the message small for
 every certificate, under pure Ed25519.
 
-**Supported signers.** A key-management service signs a v1.6 certificate when it offers pure Ed25519 over a raw
-message: AWS KMS (`ED25519_SHA_512` with `MessageType: RAW`) and Google Cloud KMS. A service that offers no Ed25519
-algorithm cannot sign v1.6. The supported set is checked with real signatures through the Rust, Python and WebAssembly
-verifiers before the freeze.
+**Supported signers.** A key-management service can sign a v1.6 certificate when it offers pure Ed25519 over a raw
+message. Examples are AWS KMS (`ED25519_SHA_512` with `MessageType: RAW`) and Google Cloud KMS (`EC_SIGN_ED25519`).
+Ed25519ph is a different signature that no v1.6 verifier accepts; AWS KMS offers it as `ED25519_PH_SHA_512`. A
+service that offers no pure Ed25519 cannot sign v1.6.
 
 **The signer.** Both v1.5 signer modes remain. The lifecycle signs with the tenant's own key held by the control
 plane's hosted signing service (per-tenant KMS): such a certificate is `signer.mode` `hosted`; `signer.host` is the
@@ -659,7 +666,9 @@ set ([K1](../docs/design/k1-key-revocation-rotation.md)), never in the certifica
 
 A consumer verifies a v1.6 certificate **for an expected tenant, flow and environment**: `verify_sequential` in the
 crate and the Python package, `verifySequentialDocument` in the WebAssembly build. `verify_for_tenant` refuses a v1.6
-certificate, so a consumer that only upgrades the library never accepts one by accident. The verifier runs the schema,
+certificate, so a consumer that only upgrades the library never accepts one by accident. The expected flow and
+environment are each 1 to 128 characters of `A-Z a-z 0-9 . _ : -`, as the expected tenant is (v1.5 §4). A verifier
+refuses any other expected value before it reads the certificate. The verifier runs the schema,
 §2.7, v1.5's checks 1 to 4 (with the v1.6 signed message), and then refuses the certificate when:
 
 5. **Flow.** `sequential.flow` differs, byte for byte, from the expected flow.

@@ -168,12 +168,12 @@
     },
     "alpha": {
       "type": "number",
-      "exclusiveMinimum": 0,
+      "minimum": 1e-12,
       "exclusiveMaximum": 1
     },
     "delta": {
       "type": "number",
-      "exclusiveMinimum": 0,
+      "minimum": 1e-12,
       "exclusiveMaximum": 1
     },
     "method": {
@@ -801,7 +801,7 @@
             },
             "tail_level": {
               "type": "number",
-              "exclusiveMinimum": 0,
+              "minimum": 1e-12,
               "exclusiveMaximum": 1
             },
             "ttl_days": {
@@ -1191,7 +1191,7 @@
               },
               "delta": {
                 "type": "number",
-                "exclusiveMinimum": 0,
+                "minimum": 1e-12,
                 "exclusiveMaximum": 1
               },
               "status": {
@@ -1279,7 +1279,7 @@
           },
           "delta": {
             "type": "number",
-            "exclusiveMinimum": 0,
+            "minimum": 1e-12,
             "exclusiveMaximum": 1
           }
         }

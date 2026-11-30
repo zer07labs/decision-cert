@@ -1,7 +1,7 @@
 # decision-cert (npm)
 
 Verify [decision certificates](https://github.com/zer07labs/decision-cert) (`decision-certificate.v1`
-to `v1.5`) and their transparency-log inclusion proofs (`decision-cert-inclusion.v1`) in Node.js. The
+to `v1.6`) and their transparency-log inclusion proofs (`decision-cert-inclusion.v1`) in Node.js. The
 package is the Rust `decision-cert` crate compiled to WebAssembly: the same code makes every check, so
 a verdict here is the crate's verdict. CI runs every conformance fixture of the repository through
 this package and compares each verdict with the crate's.
@@ -46,14 +46,14 @@ Pass the certificate as the text you stored or received, not a re-serialised obj
 `JSON.stringify` can rewrite numbers, and the signature covers the canonical form of the numbers as
 written.
 
-### A v1.6 certificate (draft)
+### A v1.6 certificate
 
 ```js
 const { verifySequentialDocument } = require("decision-cert");
 const r = verifySequentialDocument(certText, "acme-bank", keysText, "loan-intake", "live", now);
 ```
 
-A `decision-certificate.v1.6` (a draft spec, not yet frozen) is verified for its expected tenant,
+A `decision-certificate.v1.6` is verified for its expected tenant,
 **flow and environment**: the crate's `verify_sequential`, then expiry at `now`, as separate results.
 `verifyDocument` refuses a v1.6 certificate, so a consumer cannot accept one without the flow and
 environment checks. Two more error names come with it: `WrongFlow` and `WrongEnv`.

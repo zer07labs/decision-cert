@@ -1,6 +1,6 @@
 # Conformance: proving a verifier agrees
 
-A verifier of decision certificates (`decision-certificate.v1` to `v1.5`) in any language
+A verifier of decision certificates (`decision-certificate.v1` to `v1.6`) in any language
 conforms when it agrees with the reference verifier, the Rust crate in [`rust/`](../rust/), on every
 file in [`fixtures/`](../fixtures/) and its per-version sets, [`fixtures/v1.1/`](../fixtures/v1.1/)
 to [`fixtures/v1.5/`](../fixtures/v1.5/). A verifier may support fewer specs: it then rejects the
@@ -36,8 +36,8 @@ Each `fixtures/*.json` file is an object:
 | `tenant` | v1.5 and v1.6 sets only: the expected tenant the certificate is verified for |
 | `flow`, `env` | v1.6 set only: the expected flow and environment (`verify_sequential`, spec v1.6 §4) |
 
-The v1.6 set ([`fixtures/v1.6/`](../fixtures/v1.6/)) belongs to a **draft** spec and changes until it is frozen; a
-verifier that supports only frozen specs rejects it with `spec is not`. Its counting vectors
+The v1.6 set ([`fixtures/v1.6/`](../fixtures/v1.6/)) belongs to the v1.6 spec (**frozen** 2026-11-30). A
+verifier that does not support v1.6 rejects it with `spec is not`. Its counting vectors
 ([`fixtures/v1.6-counting/`](../fixtures/v1.6-counting/)) are for issuers, not verifiers: they come from the
 reference counter, and a second counter written from the spec text alone
 ([`python/tests/independent_counter.py`](../python/tests/independent_counter.py)) reproduces every one. A v1.6

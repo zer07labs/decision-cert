@@ -226,7 +226,7 @@ jobs:
         run: |
           sha256sum --strict -c FIXTURES.sha256
           diff <(find . -name '*.json' | sed 's|^\./||' | LC_ALL=C sort) <(awk '{print $2}' FIXTURES.sha256 | LC_ALL=C sort)
-      - name: the v1.6 draft set's manifest, the same way
+      - name: the v1.6 set's manifest, the same way
         working-directory: fixtures/v1.6
         run: |
           sha256sum --strict -c FIXTURES.sha256

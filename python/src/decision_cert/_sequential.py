@@ -19,6 +19,15 @@ from typing import Any
 GRID = 20  # q_j = alpha * j / GRID, j = 1 .. GRID - 1 (spec v1.6 §1.3)
 MAX_TESTED = 1_000_000_000  # the largest n of one class (spec v1.6 §2)
 _MAX_COUNT = 2**53 - 1
+# The least alpha, per-class level delta_c and tail_level a v1.6 certificate may carry (spec v1.6 §2.7): below it,
+# 19 / level or the tail's ratio can leave binary64's range and the recipe is undefined.
+MIN_LEVEL = 1e-12
+
+
+def _level_ok(x: float) -> bool:
+    return MIN_LEVEL <= x < 1.0
+
+
 _UP = 18446744073709551616.0  # 2^64
 _DOWN = 1.0 / 18446744073709551616.0  # 2^-64, exact
 
@@ -94,15 +103,15 @@ def _at_least(s: Scaled, level: float) -> bool:
 
 def crossed(n: int, errors: int, alpha: float, delta_c: float) -> bool:
     """Whether the class's mixture is at least 1/δ_c: 19 · E_n ≥ 19 / δ_c, compared exactly in scaled form."""
-    if not (0 <= errors <= n <= MAX_TESTED) or not (0.0 < alpha < 1.0) or not (0.0 < delta_c < 1.0):
-        raise ValueError("crossed needs 0 <= errors <= n <= 10^9, alpha and delta_c in (0, 1)")
+    if not (0 <= errors <= n <= MAX_TESTED) or not _level_ok(alpha) or not _level_ok(delta_c):
+        raise ValueError("crossed needs 0 <= errors <= n <= 10^9, alpha and delta_c in [10^-12, 1)")
     return _at_least(mixture(n, errors, alpha), delta_c)
 
 
 def tail_trips(n: int, errors: int, alpha: float, level: float) -> bool:
     """Whether the tail monitor trips on n resolved tail units with `errors` errors: 19 · M ≥ 19 / level."""
-    if not (0 <= errors <= n <= _MAX_COUNT) or not (0.0 < alpha < 1.0) or not (0.0 < level < 1.0):
-        raise ValueError("tail_trips needs 0 <= errors <= n <= 2^53 - 1, alpha and level in (0, 1)")
+    if not (0 <= errors <= n <= _MAX_COUNT) or not _level_ok(alpha) or not _level_ok(level):
+        raise ValueError("tail_trips needs 0 <= errors <= n <= 2^53 - 1, alpha and level in [10^-12, 1)")
     return _at_least(tail_mixture(n, errors, alpha), level)
 
 
@@ -282,7 +291,7 @@ def check(c: Mapping[str, Any]) -> str | None:
         or p["fidelity_sample"] > _MAX_COUNT
         or (recompute and p["fidelity_sample"] < 1)
         or (not recompute and p["fidelity_sample"] != 0)
-        or not 0.0 < p["tail_level"] < 1.0
+        or not _level_ok(p["tail_level"])
     ):
         return (
             "preregistration out of range: no_news_rule observable_options not distinct options sorted bytewise, "
@@ -321,6 +330,8 @@ def check(c: Mapping[str, Any]) -> str | None:
         return "under ground_truth, exploration and resolution_window_hours are null"
     delta = c["delta"] if c["delta"] is not None else 0.0
     delta_c = delta / float(len(values))
+    if not _level_ok(c["alpha"]) or not _level_ok(delta_c):
+        return "alpha and delta / K must each be at least 10^-12 (spec v1.6 §2.7)"
     results = s["results"]
     if len(results) != len(values) or not all(r["value"] == v for r, v in zip(results, values, strict=False)):
         return "results must have one entry per pre-registered class, in order"
@@ -439,14 +450,16 @@ def check(c: Mapping[str, Any]) -> str | None:
             "audit must be sample at the exploration rate with propensity logged under exploration, full-label at "
             "rate 1 without under ground_truth"
         )
-    start, end = timestamp(window["start"]), timestamp(window["end"])
-    cutoff, sealed = timestamp(rr["cutoff"]), timestamp(p["sealed_at"])
-    fitted, expires = timestamp(c["fitted_at"]), timestamp(c["expires_at"])
+    dates = (window["start"], window["end"], rr["cutoff"], p["sealed_at"], c["fitted_at"], c["expires_at"])
+    if any(isinstance(d, str) and len(d) == 20 and d[17:19] == "60" for d in dates):
+        return "a v1.6 date has no leap second (seconds 60) (spec v1.6 §2.7)"
+    start, end, cutoff, sealed, fitted, expires = (timestamp(d) for d in dates)
     wait = dt.timedelta(hours=w or 0) + dt.timedelta(days=p["label_horizon_days"] + p["adjudication_days"])
     if (
         sealed > start
         or start > end
-        or end + wait > cutoff
+        or _add(end, wait) is None
+        or _add(end, wait) > cutoff  # type: ignore[operator]
         or cutoff > fitted
         or end - start < dt.timedelta(days=7 * p["min_weekly_cycles"])
         or end - start > dt.timedelta(days=p["max_window_days"])
@@ -457,6 +470,14 @@ def check(c: Mapping[str, Any]) -> str | None:
             "adjudication_days <= cutoff <= fitted_at, the window spans min_weekly_cycles weeks and at most "
             "max_window_days, and the paused seconds fit in it"
         )
-    if expires != cutoff + dt.timedelta(days=p["ttl_days"]):
+    if _add(cutoff, dt.timedelta(days=p["ttl_days"])) != expires:
         return "expires_at must be record_range.cutoff + ttl_days days"
     return None
+
+
+def _add(t: dt.datetime, d: dt.timedelta) -> dt.datetime | None:
+    """t + d, or None when the sum is past 9999-12-31T23:59:59Z, which no v1.6 date can be (spec v1.6 §2.7)."""
+    try:
+        return t + d
+    except OverflowError:
+        return None

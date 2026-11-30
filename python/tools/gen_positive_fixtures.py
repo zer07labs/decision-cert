@@ -1169,6 +1169,33 @@ def v16_fixtures() -> dict[str, dict[str, Any]]:
         dates_msg,
         lambda c: rr(c).update(cutoff="2026-11-11T12:00:00Z"),  # the horizon passed, the window + horizon has not
     )
+    # §2.7: levels below 10^-12, dates past 9999 and leap seconds are refused, not computed
+    floor_msg = "alpha and delta / K must each be at least 10^-12"
+    edit(
+        "invalid_delta_below_floor",
+        floor_msg,
+        lambda c: [c.update(delta=1e-308), *(r.update(delta=1e-308) for r in seq(c)["results"])],
+    )
+    edit("invalid_tail_level_below_floor", prereg_msg, lambda c: pre(c).update(tail_level=1e-308))
+    edit(
+        "invalid_expires_past_9999",
+        "expires_at must be record_range.cutoff + ttl_days",
+        lambda c: [rr(c).update(cutoff="9999-12-01T00:00:00Z"), c.update(fitted_at="9999-12-01T06:00:00Z")],
+    )
+    edit(
+        "invalid_window_end_past_9999",
+        dates_msg,
+        lambda c: [
+            pre(c).update(sealed_at="9999-10-19T00:00:00Z"),
+            c["window"].update(start="9999-10-21T00:00:00Z", end="9999-12-30T00:00:00Z"),
+        ],
+    )
+    leap_msg = "a v1.6 date has no leap second"
+    edit(
+        "invalid_leap_second_cutoff",
+        leap_msg,
+        lambda c: [rr(c).update(cutoff="2026-11-11T23:59:60Z"), c.update(expires_at="2027-02-09T23:59:60Z")],
+    )
 
     # §2.7: the exploration draw (§1.7)
     def exp(c: dict[str, Any]) -> Any:
@@ -1264,6 +1291,11 @@ def v16_fixtures() -> dict[str, dict[str, Any]]:
     edit("invalid_erased_above_limit", rec_msg, lambda c: rec(c).update(erased=3))
     edit("invalid_pauses_above_budget_count", rec_msg, lambda c: rec(c)["pauses"].update(count=3))
     edit("invalid_pauses_above_budget_seconds", rec_msg, lambda c: rec(c)["pauses"].update(seconds=86401))
+    edit(
+        "invalid_pauses_longer_than_window",
+        dates_msg,
+        lambda c: [pre(c)["pause_budget"].update(seconds=7_000_000), rec(c)["pauses"].update(seconds=6_048_001)],
+    )
     edit("invalid_fidelity_checked_above_sample", rec_msg, lambda c: rec(c).update(fidelity_checked=51))
     edit("invalid_fidelity_checked_short_of_sample", rec_msg, lambda c: rec(c).update(fidelity_checked=49))
     edit(
