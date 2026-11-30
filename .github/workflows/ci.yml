@@ -122,6 +122,11 @@ jobs:
           set -o pipefail
           node wasm/conformance.cjs wasm/dist fixtures | tee "$RUNNER_TEMP/conformance.txt"
           { echo '```'; cat "$RUNNER_TEMP/conformance.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: astral-sh/setup-uv@v6
+      - name: the KMS-signed v1.6 cases (interop/kms-ed25519/) through the three verifiers
+        run: |
+          (cd python && uv sync --locked --python 3.12 && uv run python tools/kms_spike.py --check)
+          interop/kms-ed25519/verify.sh wasm/dist
       - name: npm pack --dry-run lists exactly the package's files
         working-directory: wasm/dist
         run: |

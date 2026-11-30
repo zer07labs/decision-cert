@@ -38,6 +38,9 @@ verdicts.
 - **Fixtures**: `fixtures/v1.6/`, and the counting vectors
   `fixtures/v1.6-counting/` from the reference counter `decision_cert.issue.sequential`
   (`tools/gen_counting_vectors.py`, checked in CI).
+- **Cloud KMS signers**: `interop/kms-ed25519/` holds v1.6 certificates signed by an AWS KMS Ed25519 key (pure
+  Ed25519, plus four cases refused as `BadSignature`, Ed25519ph among them), checked in CI through the Rust, Python
+  and WebAssembly verifiers. GCP Cloud KMS is not yet exercised.
 - **Statistics review (2026-11-30)** folded into the draft: the null restated as an average over the joint past;
   outcomes by receipt time and after the decision; pre-known units, duplicate cases, unsealed and lost draws and
   erasures charged as errors and limited; a label-resolution contract with adjudication; observable options for

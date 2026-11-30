@@ -160,6 +160,18 @@ entries record what changed and why.
   would be fixed into them. `python/tests/independent_counter.py` was written from the spec text alone and must
   reproduce every vector; the seven-day stop is also derived by hand.
 
+### Cloud KMS signers (spike, 2026-11-30)
+
+- **V16-33. A cloud KMS Ed25519 key signs the v1.6 message as written.** AWS KMS (`ECC_NIST_EDWARDS25519`,
+  `ED25519_SHA_512` with `MessageType RAW`) signs the fixed-size §3 message (73 bytes for tenant `acme-bank`) as
+  pure Ed25519. The Rust CLI, the Python CLI and the npm package accept it. Five things are refused as
+  `BadSignature`: a wrong tenant in the framing, the v1.5 context string, a flipped digest bit, and an
+  `ED25519_PH_SHA_512` signature (prehash, `MessageType DIGEST`). The framing needs no change. The material is in
+  `interop/kms-ed25519/`, and the key was scheduled for deletion after signing.
+- **V16-34. GCP Cloud KMS: PENDING.** `EC_SIGN_ED25519` has not been exercised yet. That run needs the owner to sign
+  in to gcloud again. The tool and `verify.sh` already handle `gcp/`
+  (`tools/kms_spike.py sign gcp` with `KMS_SPIKE_GCP_KEY`).
+
 ### The format review before the freeze (2026-11-30)
 
 - **V16-35. Out-of-range inputs are refused, not computed.** A fresh format review found four places where two careful

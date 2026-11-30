@@ -1,0 +1,42 @@
+{
+  "provider": "aws",
+  "key_spec": "ECC_NIST_EDWARDS25519",
+  "algorithm": "ED25519_SHA_512 (MessageType RAW)",
+  "signer_key_id": "ed25519:7aca2194826ec15f",
+  "tenant": "acme-bank",
+  "flow": "loan-intake",
+  "env": "live",
+  "now": "2026-12-01T00:00:00Z",
+  "cases": [
+    {
+      "case": "valid",
+      "message_bytes": 73,
+      "valid": true,
+      "error": null
+    },
+    {
+      "case": "wrong_tenant",
+      "message_bytes": 74,
+      "valid": false,
+      "error": "BadSignature"
+    },
+    {
+      "case": "wrong_version",
+      "message_bytes": 73,
+      "valid": false,
+      "error": "BadSignature"
+    },
+    {
+      "case": "flipped_digest",
+      "message_bytes": 73,
+      "valid": false,
+      "error": "BadSignature"
+    },
+    {
+      "case": "prehash",
+      "message_bytes": 73,
+      "valid": false,
+      "error": "BadSignature"
+    }
+  ]
+}
