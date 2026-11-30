@@ -672,6 +672,30 @@ def units_vectors() -> dict[str, dict[str, Any]]:
     )
     u = next(more)
     vec(
+        "compliant_unconfirmed_then_confirmed",
+        "a compliant commit never confirmed, then a compliant re-commit within W confirmed: the second record "
+        "executes the unit, not an error",
+        [rec(u, "c1", 1, confirmed=None, label=None), rec(u, "c2", 3, first=False)],
+    )
+    u = next(more)
+    vec(
+        "adjudicated_label_basis",
+        "a contested unit with a ground-truth source and an action-conditional one, adjudicated: observed, with the "
+        "attempt's basis",
+        [
+            rec(
+                u,
+                "k1",
+                1,
+                label=None,
+                outcomes=[outcome("approve", 30, basis="ground_truth"), outcome("decline", 40, source="bureau")],
+                adjudication={"label": "approve", "at": ts(1 + 24 * 31)},
+            )
+        ],
+        attempt(adjudication_days=5),
+    )
+    u = next(more)
+    vec(
         "decided_while_paused",
         "a record decided while the domain was paused: refused",
         [rec(u, "z1", 5)],
@@ -842,6 +866,18 @@ def stop_vectors() -> dict[str, dict[str, Any]]:
     hourly = [rec(d, f"h{i}", float(i)) for i, d in enumerate(unit_ids(True, 200, "dec:bank-a:loan-intake:h"))]
     span["draw_records"] = [draw(r) for r in hourly]
     vec("stop_at_seven_day_span", "the stop is the unit at exactly seven days (hand-derived)", span, hourly)
+    gap = copy.deepcopy(hourly)
+    other = unit_ids(False, 1, "dec:bank-a:loan-intake:hu")[0]
+    gap[168] = rec(other, "h168u", 168.0, explore=False, action="decline", label="decline")
+    gap_a = copy.deepcopy(span)
+    gap_a["draw_records"] = [draw(r) for r in gap if r["explore"]]
+    vec(
+        "stop_after_span_at_untested_unit",
+        "the unit at exactly seven days is not tested, so the stop is the next tested unit, at 169 hours "
+        "(hand-derived)",
+        gap_a,
+        gap,
+    )
     return out
 
 

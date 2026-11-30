@@ -195,6 +195,8 @@ def test_stop_at_seven_day_span_by_hand() -> None:
     e = _load(ROOT / "stop" / "stop_at_seven_day_span.json")["expect"]
     assert e["window"] == {"start": "2026-09-01T00:00:00Z", "end": "2026-09-08T00:00:00Z"}
     assert e["results"][0]["n"] == 169 and e["results"][0]["errors"] == 0
+    g = _load(ROOT / "stop" / "stop_after_span_at_untested_unit.json")["expect"]
+    assert g["window"]["end"] == "2026-09-08T01:00:00Z" and g["results"][0]["n"] == 169
 
 
 def test_statistics_review_counts() -> None:

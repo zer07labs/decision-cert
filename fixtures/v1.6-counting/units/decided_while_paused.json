@@ -64,7 +64,7 @@
  "records": [
   {
    "record": "decision-api:sha256:44ba554e17977b31413d531e0aa4e02e87a7a38115d3be3b33c95f85fac2a4f7",
-   "decision_id": "dec:bank-a:loan-intake:r000145",
+   "decision_id": "dec:bank-a:loan-intake:r000153",
    "decided_at": "2026-09-01T05:00:00Z",
    "unit_digest": null,
    "unit_ref": null,
@@ -87,7 +87,7 @@
     }
    ],
    "adjudication": null,
-   "case_digest": "sha256:808b68d53e8a1e5931e095fee84d614d4e77a137d453ab81c42733a86f35a6e5",
+   "case_digest": "sha256:eb6fbf68f34cffe2c33ecb7c88d7fa5fa75377b3a2e16774f72575874f7d5523",
    "amount": 1200
   }
  ],

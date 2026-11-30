@@ -247,10 +247,11 @@ def _label(attempt: Mapping[str, Any], u: Unit, on: Mapping[str, Any], horizon: 
     horizon; the latest per source event; contested when sources disagree, then adjudicated or missing."""
     exploring = attempt["basis"] == "exploration"
     decided = _t(on["decided_at"])
+    cutoff = _t(attempt["cutoff"])
     latest: dict[str, tuple[dt.datetime, int, Mapping[str, Any]]] = {}
     for i, o in enumerate(on.get("outcomes") or []):
         at = _t(o["at"])
-        if not o.get("settled", True) or at <= decided or at > horizon:
+        if not o.get("settled", True) or at <= decided or at > horizon or at > cutoff:
             continue
         if o["label"] not in attempt["options"]:
             raise Refused("label_not_an_option", f"unit {u.key} has the label {o['label']!r}")
@@ -272,7 +273,7 @@ def _label(attempt: Mapping[str, Any], u: Unit, on: Mapping[str, Any], horizon: 
         u.contested = True
         adj = on.get("adjudication")
         by = horizon + dt.timedelta(days=attempt.get("adjudication_days", 0))
-        if adj is not None and _t(adj["at"]) <= by:
+        if adj is not None and _t(adj["at"]) <= min(by, cutoff):
             if adj["label"] not in attempt["options"]:
                 raise Refused("label_not_an_option", f"unit {u.key} was adjudicated {adj['label']!r}")
             u.adjudicated = True
@@ -292,6 +293,7 @@ def _resolve(attempt: Mapping[str, Any], u: Unit) -> None:
     """Resolve a tested unit at its horizon (spec v1.6 §1.1)."""
     exploring = attempt["basis"] == "exploration"
     horizon = dt.timedelta(days=attempt["label_horizon_days"])
+    cutoff = _t(attempt["cutoff"])
     if exploring:
         window_end = _t(u.time) + dt.timedelta(hours=attempt["resolution_window_hours"])
         for r in u.records:
@@ -300,11 +302,12 @@ def _resolve(attempt: Mapping[str, Any], u: Unit) -> None:
             model_option = (
                 not u.unclassifiable and r["status"] == "answered" and r.get("explore") and r["action"] == u.top
             )
-            if model_option:
-                confirmed = r.get("confirmed_at")
-                if confirmed is not None and _t(confirmed) <= _t(r["decided_at"]) + horizon:
-                    u.executing = r
-            break  # the first record that executed an action decides; a later record cannot cure another action
+            if not model_option:
+                break  # another action was executed first: no later record can cure it
+            confirmed = r.get("confirmed_at")
+            if confirmed is not None and _t(confirmed) <= min(_t(r["decided_at"]) + horizon, cutoff):
+                u.executing = r  # the first compliant record confirmed by its horizon executes the unit
+                break
         if u.executing is None:
             u.resolution, u.label_basis = "not_executed", "action_conditional"
         else:
@@ -343,9 +346,7 @@ def resolve(attempt: Mapping[str, Any], records: Sequence[Mapping[str, Any]]) ->
             raise Refused("explore_status_under_ground_truth", f"{r['record']} is {r['status']}")
     # records before the pre-registration was sealed are not the attempt's; their units are pre-known
     prior = {
-        unit_key(attempt, r) if exploring else str(r["decision_id"])
-        for r in records
-        if _t(r["decided_at"]) < sealed_at
+        unit_key(attempt, r) if exploring else str(r["decision_id"]) for r in records if _t(r["decided_at"]) < sealed_at
     }
     excluded = set(attempt.get("excluded_units") or []) | prior
     ordered = sorted(

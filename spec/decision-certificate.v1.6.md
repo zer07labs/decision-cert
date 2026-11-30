@@ -57,7 +57,8 @@ its findings are folded in.
   while the domain is paused.
 - A record's **confidence** and **top option** are as in v1 §1 and v1.3 §1.6, under the certificate's
   `calibration_map` and `rule`, from the scores in its answer. A record whose answer has no score (`score_unavailable`,
-  or skipped before scoring) is **re-scored** for the issuer from the retained case under the pre-registered model
+  or skipped before scoring), of a unit that would be tested (selected and eligible; under `ground_truth`, eligible),
+  is **re-scored** for the issuer from the retained case under the pre-registered model
   release and map, when the release is declared `recompute` (re-running it gives the score it would have given). The
   re-score fixes its class and whether it is automated. A re-score is computed after outcomes are known, so it is
   **bound**: the decision service produces and signs it from the retained case whose digest equals the record's sealed
@@ -107,7 +108,10 @@ its findings are folded in.
     - A tested unit is **executed** when a record of the unit sealed the model's own option (an `automate` of the top
       option, marked as exploration, status `answered`) within the pre-registered **resolution window** `W` after the
       unit's first record, with no earlier record of the unit having committed and executed another action, **and**
-      an execution confirmation for that record arrived by its label horizon. The confirmation is a separate fact
+      an execution confirmation for that record arrived by its label horizon (and by the cutoff). The **executing
+      record** is the first such record: an earlier compliant record that was never confirmed neither executes nor
+      disqualifies the unit, and any earlier record that executed another action (including one of a duplicate that
+      was not an exploration commit of the top option) does. The confirmation is a separate fact
       from the system that performs the action, authenticated by that system's enrolment with the sealing system and
       timed at its receipt there, never read from the seal. A confirmation the tenant withholds only adds errors. Otherwise the unit is an
       **error**, with resolution `not_executed`, whatever outcome arrived. So an `explore_refused` or
@@ -145,7 +149,8 @@ its findings are folded in.
   - A **logical label** is one source event (the reporter's id for the observation). A repeat with the same body is a
     no-op; a later settled outcome of the same source event replaces an earlier one (a correction). The unit's label
     is the latest settled label by receipt time when every source event's latest label agrees.
-  - When the latest settled labels of different source events disagree, the unit is **contested**. It goes to the
+  - When the latest settled labels of different source events disagree, the unit is **contested** (an adjudicated
+    label takes the attempt's basis: `action_conditional` under `exploration`, `ground_truth` under `ground_truth`). It goes to the
     pre-registered adjudication procedure, and resolves at the horizon + `adjudication_days` days: to the adjudicated
     label when the adjudication was received by then, else as `missing_as_error`. Contested units stay in the count,
     never excluded; they and the adjudicated ones are counted (§2.5). The adjudicator sees neither the model's answer
@@ -191,7 +196,8 @@ its findings are folded in.
   charged the same way. Erased units charged so are counted (§2.6), and the attempt is refused
   when they exceed the pre-registered limit. **(review)**
 - **Inputs that refuse the attempt.** Every record of a unit is of one case (the unit's first record's case digest);
-  a sealed record of another case, a later record whose unit has no first record in the attempt, a record with no unit
+  a sealed record of another case, a later record whose unit reference names no record supplied (a unit whose first
+  record predates `sealed_at` is pre-known instead), a record with no unit
   digest under `business_event_id` units, a record that must be re-scored with no re-score supplied, a re-score not
   bound to the sealed case and release, a fidelity sample with a bit difference or short of the pre-registered size, an
   eligibility rule the issuer does not implement, an unknown status, a record or answered draw while the domain was
@@ -345,8 +351,8 @@ issued.
 
 1. **The stop (mature-prefix crossing).** The issuer evaluates the classes over the tested units in unit order, using
    only **mature** units: a unit is mature once its first time + `W` + the label horizon + the adjudication period has
-   passed (under `ground_truth`, without `W`). The stop is the first unit at which every class has crossed, once the
-   window spans `min_weekly_cycles` weeks and within `max_window_days`. It is a stopping time in unit order, so
+   passed (under `ground_truth`, without `W`). The stop is the first mature tested unit at which every class has
+   crossed, once the window spans `min_weekly_cycles` weeks and within `max_window_days`. It is a stopping time in unit order, so
    Ville's inequality holds. `window.end` is the stopping unit's first time, and `record_range.last` is its first
    record (for an unsealed stopping unit, the latest decided record by `decided_at`, then bytewise). A verifier checks that the counts stated cross; it cannot check that the stop was the first crossing, which
    rests on the issuer and the counting vectors (§2.7).
@@ -391,7 +397,8 @@ later.
   an admission decision fixed before the records it affects exist, so it does not break validity (§1.2). It does
   select on time, and with it the estimand: an operator who pauses whenever early signals look bad measures the good
   hours. So the pre-registration fixes a **pause budget** (a number of pauses and their total duration, under an
-  owner-set ceiling the control plane enforces), the attempt is refused when the pauses in its window exceed it, the
+  owner-set ceiling the control plane enforces), the attempt is refused when the pauses in its window exceed it (a
+  pause counts when it overlaps the window, for the seconds inside it; paused time counts toward the window's span), the
   certificate states the paused count and seconds (§2.6), and the statement covers un-paused time only. Who may pause
   follows the lifecycle's capability matrix. The paused intervals themselves are in the evidence pack.
 - A unit whose only records are `gate_unavailable` is unclassifiable (§1.1): its bucket is computable after the reveal,
@@ -452,7 +459,7 @@ Every v1.5 field is present. These have fixed values or a v1.6 meaning; a verifi
 | `fitted_at` | When the certificate was computed; not before `record_range.cutoff`. |
 | `expires_at` | `record_range.cutoff` + the pre-registered `ttl_days` days, exactly. (v1's rule from `window.end` would expire a certificate before it is issued, once the label horizon is longer than the TTL.) Expiry is an upper limit only: the certificate is in force only while the post-certification monitor has not tripped (§4). |
 | `audit` | `n` is the tested units. Under `basis` `exploration`: `{"mode": "sample", "rate": exploration_rate, "propensity_logged": true}`. Under `ground_truth`: `{"mode": "full-label", "rate": 1, "propensity_logged": false}`. |
-| `data_hash` | `sha256:` of the JCS bytes of a list with one entry per **decided** record, sorted bytewise by record reference: `[record, raw_scores \| null, decided_at, class \| null, tested, exploration, label_index \| null, basis \| null, resolution \| null, status, rescored, unit \| null, erased]`. `raw_scores` are the scores in the record's answer, or, on a unit's first record, its re-score when the unit was re-scored; `class` is the unit's class (null for `none`, and for an unclassifiable unit). `tested` is true on the record that carries its unit's test (the unit's first record) and `exploration` true on every record of a selected unit; both are booleans, as is `rescored`. `label_index`, `basis` and `resolution` are non-null exactly on records with `tested` true, except that `label_index` is null for `missing_as_error` and `not_executed`. `status` is the record's sealed status. `unit` is the unit (§1.1) under `exploration`, null under `ground_truth`. A thirteenth entry, `erased`, is true when the record was erased before issuance. Each row holds no case bytes and is the record's part of its tombstone (§1.1): after an erasure, the row survives and `data_hash` stays recomputable from the rows, but no longer from the raw record. Only a holder of the rows can recompute it. Unsealed and lost draws have no row. |
+| `data_hash` | `sha256:` of the JCS bytes of a list with one entry per **decided** record, sorted bytewise by record reference: `[record, raw_scores \| null, decided_at, class \| null, tested, exploration, label_index \| null, basis \| null, resolution \| null, status, rescored, unit \| null, erased]`. `raw_scores` are the scores in the record's answer, or, on a unit's first record, its re-score when the unit was re-scored; `class` is the unit's class (null for `none`, and for an unclassifiable unit). `tested` is true on the record that carries its unit's test (the unit's first record) and `exploration` true on every record of a selected unit; both are booleans, as is `rescored`. `label_index`, `basis` and `resolution` are non-null exactly on records with `tested` true, except that `label_index` is null for `missing_as_error` and `not_executed`. `status` is the record's sealed status. `unit` is the unit (§1.1) under `exploration`, null under `ground_truth`. A thirteenth entry, `erased`, is true when the record was erased at or before `record_range.cutoff`. `rescored` is true only on the first record of a re-scored unit. Each row holds no case bytes and is the record's part of its tombstone (§1.1): after an erasure, the row survives and `data_hash` stays recomputable from the rows, but no longer from the raw record. Only a holder of the rows can recompute it. Unsealed and lost draws have no row. |
 | `tenant`, `signer`, `signer_key_id`, `signature` | As v1.5, with the v1.6 signed message (§3). |
 
 ### 2.2 `sequential`
@@ -495,7 +502,7 @@ the map) are the pre-registered ones by §2.1 and are not repeated here.
 | `resolution_window_hours` | integer \| null | `W` (§1.1), 1 to 87600 hours and at most the label horizon; not null exactly under `exploration`. |
 | `model_verification` | `"recompute"` \| `"receipt"` | Whether the pre-registered model release reproduces its scores (§1.1, re-scoring). |
 | `eligibility` | array | The names of the eligibility restrictions (§1.1), reference strings, distinct and sorted bytewise; empty when there is none. |
-| `limits` | object | `{unclassifiable, lost_draws, duplicates, pre_known, erased}`, counts: the most unclassifiable units, unreconciled lost draws, duplicate units, tested pre-known units and charged erased units the attempt may have (§1.1, §1.6). |
+| `limits` | object | `{unclassifiable, lost_draws, duplicates, pre_known, erased}`, counts over the units up to the stop (lost draws: over the attempt): the most unclassifiable units, unreconciled lost draws, duplicate units, tested pre-known units and charged erased units the attempt may have (§1.1, §1.6). |
 | `fidelity_sample` | count | The scored records the issuer re-scores to check a `recompute` release (§1.1): at least 1 under `recompute`, 0 under `receipt`. |
 | `interim_rule` | `"own_rule"` \| `"follow_model"` \| `"escalate"` \| `"refuse"` | The rule the attempt's ordinary records were decided under. Its parameters are in the configuration. |
 | `label_horizon_days` | integer | 1 to 3650. |
@@ -512,7 +519,7 @@ the map) are the pre-registered ones by §2.1 and are not repeated here.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `cutoff` | timestamp | Outcomes were read up to this time. Every tested unit's horizon has passed: `window.end` + `W` (0 under `ground_truth`) + `label_horizon_days` days ≤ `cutoff`. Always a time, never a store revision. |
+| `cutoff` | timestamp | Outcomes, adjudications and confirmations were read up to this time; a unit that is not mature at it is resolved from what was read by then, and only mature units are counted. Every tested unit's horizon has passed: `window.end` + `W` (0 under `ground_truth`) + `label_horizon_days` days ≤ `cutoff`. Always a time, never a store revision. |
 | `revision_from`, `revision_to` | count | The decisions document revisions the decided records were decided under, first and last; `revision_from` ≤ `revision_to`. |
 | `first`, `last` | record reference | The first decided record and the stopping unit's first record (§1.6). The post-certification monitor continues from the record after `last`. |
 | `decided` | count | The decided records: equal to `n`. |
