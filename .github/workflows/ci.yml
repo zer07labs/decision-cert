@@ -200,7 +200,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: sha256sum --strict -c FIXTURES.sha256
       - name: the manifest lists every v1 fixture file and nothing else
-        run: diff <(find . \( -path ./v1.1 -o -path ./v1.2 -o -path ./v1.3 -o -path ./v1.4 -o -path ./v1.5 -o -path ./inclusion-v1 \) -prune -o -name '*.json' -print | sed 's|^\./||' | LC_ALL=C sort) <(awk '{print $2}' FIXTURES.sha256 | LC_ALL=C sort)
+        run: diff <(find . \( -path ./v1.1 -o -path ./v1.2 -o -path ./v1.3 -o -path ./v1.4 -o -path ./v1.5 -o -path ./v1.6 -o -path ./v1.6-counting -o -path ./inclusion-v1 \) -prune -o -name '*.json' -print | sed 's|^\./||' | LC_ALL=C sort) <(awk '{print $2}' FIXTURES.sha256 | LC_ALL=C sort)
       - name: the v1.1 set's manifest, the same way
         working-directory: fixtures/v1.1
         run: |
@@ -226,6 +226,16 @@ jobs:
         run: |
           sha256sum --strict -c FIXTURES.sha256
           diff <(find . -name '*.json' | sed 's|^\./||' | LC_ALL=C sort) <(awk '{print $2}' FIXTURES.sha256 | LC_ALL=C sort)
+      - name: the v1.6 draft set's manifest, the same way
+        working-directory: fixtures/v1.6
+        run: |
+          sha256sum --strict -c FIXTURES.sha256
+          diff <(find . -name '*.json' | sed 's|^\./||' | LC_ALL=C sort) <(awk '{print $2}' FIXTURES.sha256 | LC_ALL=C sort)
+      - name: the v1.6 counting vectors' manifest, the same way
+        working-directory: fixtures/v1.6-counting
+        run: |
+          sha256sum --strict -c COUNTING.sha256
+          diff <(find . -name '*.json' | sed 's|^\./||' | LC_ALL=C sort) <(awk '{print $2}' COUNTING.sha256 | LC_ALL=C sort)
       - name: the inclusion-v1 set's hash list, the same way
         working-directory: fixtures/inclusion-v1
         run: |
