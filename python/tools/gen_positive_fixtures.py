@@ -1257,6 +1257,7 @@ def v16_fixtures() -> dict[str, dict[str, Any]]:
     edit("invalid_pauses_above_budget_count", rec_msg, lambda c: rec(c)["pauses"].update(count=3))
     edit("invalid_pauses_above_budget_seconds", rec_msg, lambda c: rec(c)["pauses"].update(seconds=86401))
     edit("invalid_fidelity_checked_above_sample", rec_msg, lambda c: rec(c).update(fidelity_checked=51))
+    edit("invalid_fidelity_checked_short_of_sample", rec_msg, lambda c: rec(c).update(fidelity_checked=49))
     edit(
         "invalid_rescored_untested_under_receipt",
         rec_msg,

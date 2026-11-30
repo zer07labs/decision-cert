@@ -25,7 +25,7 @@ const dc = require(path.resolve(pkgDir));
 const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, "package.json"), "utf8"));
 
 // The least number of documents per set, as the Rust CI step checks.
-const SETS = { v1: 14, "v1.1": 9, "v1.2": 25, "v1.3": 43, "v1.4": 84, "v1.5": 108, "v1.6": 115 };
+const SETS = { v1: 14, "v1.1": 9, "v1.2": 25, "v1.3": 43, "v1.4": 84, "v1.5": 108, "v1.6": 144 };
 const INCLUSION_MIN_CASES = 300;
 const sets = wanted.length ? wanted : [...Object.keys(SETS), "inclusion-v1"];
 // A document without an expected tenant (v1 to v1.4, which bind none) is checked under this one.

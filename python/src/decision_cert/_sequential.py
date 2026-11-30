@@ -354,7 +354,7 @@ def check(c: Mapping[str, Any]) -> str | None:
         or rec["pre_known"] > lim["pre_known"]
         or rec["erased"] > lim["erased"]
         or rec["rescored_untested"] > _MAX_COUNT
-        or rec["fidelity_checked"] > p["fidelity_sample"]
+        or rec["fidelity_checked"] != p["fidelity_sample"]
         or rec["fidelity_checked"] > c["n"]
         or (not recompute and (rec["rescored_untested"] != 0 or rec["fidelity_checked"] != 0))
         or rec["pauses"]["count"] > budget["count"]
@@ -369,8 +369,8 @@ def check(c: Mapping[str, Any]) -> str | None:
             "reconciliation: unclassifiable, duplicates, pre_known and erased at most their limits, unclassifiable "
             "plus lost draws at most every class's errors and lost draws at most every class's unsealed, draws "
             "answered = sealed + unsealed, lost draws at most their limit, rescored_untested and fidelity_checked 0 "
-            "under receipt, fidelity_checked at most fidelity_sample and n, pauses within pause_budget, the tail's "
-            "status count at most its selected units and its errors at most its resolved units"
+            "under receipt, fidelity_checked equal to fidelity_sample and at most n, pauses within pause_budget, "
+            "the tail's status count at most its selected units and its errors at most its resolved units"
         )
     if tail_trips(tail["resolved"], tail["errors"], c["alpha"], p["tail_level"]):
         return "the tail monitor tripped on the tail's resolved units: issuance is refused (spec v1.6 §1.3, §1.6)"

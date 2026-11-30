@@ -676,7 +676,7 @@ pub(crate) fn check(c: &Certificate) -> Result<(), CertError> {
         || rec.pre_known > lim.pre_known
         || rec.erased > lim.erased
         || rec.rescored_untested > MAX_COUNT
-        || rec.fidelity_checked > p.fidelity_sample
+        || rec.fidelity_checked != p.fidelity_sample
         || rec.fidelity_checked > c.n
         || (!recompute && (rec.rescored_untested != 0 || rec.fidelity_checked != 0))
         || rec.pauses.count > budget.count
@@ -687,7 +687,7 @@ pub(crate) fn check(c: &Certificate) -> Result<(), CertError> {
         || tail.errors > tail.resolved
         || tail.resolved > MAX_COUNT
     {
-        return bad("reconciliation: unclassifiable, duplicates, pre_known and erased at most their limits, unclassifiable plus lost draws at most every class's errors and lost draws at most every class's unsealed, draws answered = sealed + unsealed, lost draws at most their limit, rescored_untested and fidelity_checked 0 under receipt, fidelity_checked at most fidelity_sample and n, pauses within pause_budget, the tail's status count at most its selected units and its errors at most its resolved units");
+        return bad("reconciliation: unclassifiable, duplicates, pre_known and erased at most their limits, unclassifiable plus lost draws at most every class's errors and lost draws at most every class's unsealed, draws answered = sealed + unsealed, lost draws at most their limit, rescored_untested and fidelity_checked 0 under receipt, fidelity_checked equal to fidelity_sample and at most n, pauses within pause_budget, the tail's status count at most its selected units and its errors at most its resolved units");
     }
     if tail_trips(tail.resolved, tail.errors, c.alpha, p.tail_level) != Some(false) {
         return bad("the tail monitor tripped on the tail's resolved units: issuance is refused (spec v1.6 §1.3, §1.6)");

@@ -428,7 +428,7 @@ def resolve(attempt: Mapping[str, Any], records: Sequence[Mapping[str, Any]]) ->
             u.resolution, u.label, u.label_basis = "missing_as_error", None, u.label_basis
             u.contested = u.adjudicated = False
             u.error = True
-        keys = {u.key, *u.duplicates} if exploring else {str(r["decision_id"]) for r in u.own}
+        keys = {u.key, *u.duplicates} if exploring else {str(r["decision_id"]) for r in u.records}
         early = any(_t(o["at"]) < sealed_at for r in u.records for o in r.get("outcomes") or [])
         if keys & excluded or early:
             u.pre_known = u.error = True
@@ -503,6 +503,8 @@ def count(attempt: Mapping[str, Any], records: Sequence[Mapping[str, Any]]) -> C
     recompute = attempt["model_verification"] == "recompute"
     if recompute and len(fidelity) != attempt["fidelity_sample"]:
         raise Refused("rescore_fidelity", f"{len(fidelity)} fidelity re-scores, {attempt['fidelity_sample']} sealed")
+    if len({f["record"] for f in fidelity}) != len(fidelity):
+        raise Refused("rescore_fidelity", "a record is re-scored more than once in the fidelity sample")
     for f in fidelity if recompute else []:
         r = by_ref.get(f["record"])
         if r is None or r.get("scores") is None:

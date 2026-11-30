@@ -144,7 +144,10 @@ entries record what changed and why.
   (`rescored_untested`).
 - **V16-31 (owner, subject to counsel). Erasure leaves a tombstone.** A per-unit row with no case bytes (unit digest
   keyed under the subject's key, destroyed with the data; draw, class, tested flag, resolution, error bit) survives
-  erasure, and `data_hash` stays recomputable from the rows (a thirteenth row entry, `erased`). A unit erased before it
+  erasure, and `data_hash` stays recomputable from the rows (a thirteenth row entry, `erased`). So that the
+  tombstone is unlinkable, the business-event unit digest is itself keyed (HMAC-SHA-256 under the subject's key) at
+  its definition: the draw, the row and the tombstone all carry the same keyed digest, and verifiers treat it as
+  opaque. A unit erased before it
   matured is an error; erased units are counted and limited.
 - **V16-32. A second implementation of the counting rules.** The vectors came from one counter, so a misreading in it
   would be fixed into them. `python/tests/independent_counter.py` was written from the spec text alone and must

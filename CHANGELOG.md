@@ -30,7 +30,7 @@ before the freeze. v1 to v1.5 are unchanged, and so are their fixtures and verdi
   pause_budget, tail_level}`, `limits.{duplicates, pre_known, erased}`, `no_news_rule.observable_options`,
   `results[].unsealed`, `labels.{contested, adjudicated}`, `reconciliation.{duplicates, pre_known, erased,
   rescored_untested, fidelity_checked, pauses}`, `tail.{resolved, errors}`; a thirteenth `data_hash` row entry.
-  `tail_trips` is exported from both packages. `fixtures/v1.6/` is now 143 documents and 864 mutations; the counting
+  `tail_trips` is exported from both packages. `fixtures/v1.6/` is now 144 documents and 864 mutations; the counting
   vectors cover each new rule and its boundaries, and an independent second counter reproduces them.
 
 ## 0.9.1 — unreleased (tag `v0.9.1` on the merge commit)

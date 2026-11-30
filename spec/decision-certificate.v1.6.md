@@ -88,7 +88,9 @@ its findings are folded in.
   - `exploration`: the units of the exploration slice, drawn at random at the pre-registered `exploration_rate` by the
     decision service (§1.7). The tested item is the **unit**, not the record:
     - A unit is the **assignment unit** the draw is computed for. With `unit_source` `business_event_id`, it is the
-      business event: the lowercase hex SHA-256 of the tenant's business event id (the record's unit digest), so the
+      business event: the lowercase hex HMAC-SHA-256 of the tenant's business event id under the data subject's key (the
+      record's unit digest; the key is the one destroyed on the subject's erasure, so the digest is not linkable to
+      the subject once it is gone; a verifier treats the digest as opaque), so the
       retries of one payment or dispute share one draw. With `unit_source` `decision_id`, it is the decision id of the
       unit's first record; each later record of the unit carries that id as its unit reference. Every record of a unit
       shares the unit's draw. A unit's **first record** is its earliest decided record.
@@ -199,7 +201,7 @@ its findings are folded in.
   a sealed record of another case, a later record whose unit reference names no record supplied (a unit whose first
   record predates `sealed_at` is pre-known instead), a record with no unit
   digest under `business_event_id` units, a record that must be re-scored with no re-score supplied, a re-score not
-  bound to the sealed case and release, a fidelity sample with a bit difference or short of the pre-registered size, an
+  bound to the sealed case and release, a fidelity sample with a bit difference, a repeated record or other than the pre-registered size, an
   eligibility rule the issuer does not implement, an unknown status, a record or answered draw while the domain was
   paused, a draw record whose unit the draw does not select, and an outcome label that is not one of `options` each refuse the attempt rather
   than drop a record. **(review)**
@@ -210,7 +212,8 @@ For each class, in **unit order** (by the unit's first time, then by the unit, b
 sequence x₁, x₂, … with xᵢ = 1 for an error and 0 otherwise. Let pᵢ be the **conditional error probability** of the
 class's i-th tested unit, P(xᵢ = 1 | 𝓕ᵢ), where 𝓕ᵢ is the **joint past**: everything determined before the unit's
 first time — every earlier unit of every class, their records, whatever outcomes of them had arrived by then, and
-whatever the operator knew. Pausing, resuming, abandoning, the cutoff and the stop may depend on that past, and on
+whatever the operator knew — together with the eventual errors x₁, …, xᵢ₋₁ of the class's earlier tested units (they
+are fixed by then even when not yet received, so the earlier factors of the product below are determined by 𝓕ᵢ). Pausing, resuming, abandoning, the cutoff and the stop may depend on that past, and on
 nothing later. The **estimand** is the class's average conditional error probability up to the stop, p̄ₙ =
 (1/n) Σᵢ≤ₙ pᵢ: an average over the attempt's own units, itself a random quantity, not a population rate.
 
@@ -285,15 +288,18 @@ Here λ′ⱼ = (q′ⱼ − `alpha`)/(`alpha`(1 − `alpha`)) > 0, so each one-
 pᵢ ≤ `alpha`, and the average-null argument above applies with the inequality reversed. The monitor **trips** when M ≥
 1/`tail_level`. It is computed by the recipe above with step 2 replaced by rⱼ = (`alpha` + ((1 − `alpha`) × j) ÷ 20)
 ÷ `alpha`, bⱼ = (20 − j) ÷ 20, termⱼ = *normalise*(P.m × Q.m, P.k + Q.k) with P = *pow*(rⱼ, e′) and Q = *pow*(bⱼ,
-n′ − e′), and step 4's target *normalise*(19 ÷ `tail_level`, 0).
+n′ − e′), and step 4's target *normalise*(19 ÷ `tail_level`, 0). The grid's nearest alternative is q′₁ = `alpha` +
+(1 − `alpha`)/20, about twice `alpha` for small `alpha`, so the monitor is built to catch a tail well above `alpha`;
+a tail error rate a little above `alpha` rarely trips it, and is the post-certification monitor's to catch (§4). The
+rounding bound below is measured for n′ ≤ 10⁹; for a larger n′ the recipe still fixes the verdict bit for bit, but
+its distance from exact arithmetic is not bounded.
 
 ### 1.4 The statement
 
 With the classes, levels and assumption of §1.2 and §1.5: for each class, the probability that the class crossed
 while its average conditional error probability over its tested units up to the stop (p̄ₙ, §1.2) was at least
 `alpha` is at most `δ_c`; and the probability that the certificate was issued — every class crossed — while some
-class's average was at least `alpha` is at most `delta` (a union bound over the classes; at most `δ_c` when which
-classes are at or above `alpha` does not depend on the data). In plain words: for each listed
+class's average was at least `alpha` is at most `delta` (a union bound over the classes). In plain words: for each listed
 class, the test found the average error probability of the attempt's tested units in the eligible region the model
 would automate to be below `alpha`, with a chance of at most `δ_c` that it says so when that average was `alpha` or
 more, by a test that stays valid however long the attempt ran and whenever it stopped. The average is over the
@@ -523,7 +529,7 @@ the map) are the pre-registered ones by §2.1 and are not repeated here.
 | `revision_from`, `revision_to` | count | The decisions document revisions the decided records were decided under, first and last; `revision_from` ≤ `revision_to`. |
 | `first`, `last` | record reference | The first decided record and the stopping unit's first record (§1.6). The post-certification monitor continues from the record after `last`. |
 | `decided` | count | The decided records: equal to `n`. |
-| `tested` | count | The tested units, each unclassifiable unit counted once. |
+| `tested` | count | The tested units, each unclassifiable unit and each lost draw counted once. |
 | `outcome_source` | object \| null | Where the outcomes were read, for a holder of the store: `{table, snapshot_id}`, `table` 1 to 256 characters of `A-Z a-z 0-9 . _ : / -`, `snapshot_id` a decimal integer (optionally negative) of 1 to 19 digits. It locates; it is not authoritative (the record references and `data_hash` are), and the store may expire or erase what it located, so the evidence pack keeps the extract. Null when not given. |
 
 ### 2.5 `sequential.labels`
@@ -548,7 +554,7 @@ Counts over the **tested units**. `basis` and `resolution` each sum to `record_r
 | `pre_known` | count | Tested pre-known units (§1.1), at most `limits.pre_known`. |
 | `erased` | count | Tested units charged for an erasure (§1.1), at most `limits.erased`. |
 | `rescored_untested` | count | Selected units whose re-score put them outside the automated region (§1.1); 0 under `receipt`. |
-| `fidelity_checked` | count | Scored records re-scored for the fidelity check (§1.1), all bit-identical: at most `fidelity_sample` and `n`; 0 under `receipt`. |
+| `fidelity_checked` | count | Distinct scored records re-scored for the fidelity check (§1.1), all bit-identical: exactly `fidelity_sample` (so 0 under `receipt`), and at most `n`. |
 | `pauses` | `{count, seconds}` | Pauses inside the window and their total seconds (§1.6), within `pause_budget`. |
 | `tail` | `{decided, selected, status, resolved, errors}` | The tail (§1.6): the records, decided before enrollment close, of the units whose first time is after the stop; the selected units whose first time is in the tail; a status count of those of them with a sealed record, by their first record's status, at most `selected`; the tail's resolved units and their errors (§1.6), on which the tail monitor did not trip. `selected` is 0 under `ground_truth`. |
 
@@ -577,7 +583,7 @@ As v1.5 (§2: tenant and signer, and every v1.4 check, with the automated block 
 - `reconciliation`: `unclassifiable`, `duplicates`, `pre_known` and `erased` each at most its limit; `unclassifiable`
   + `draws.lost` at most every class's `errors`; `pre_known` and `erased` at most `tested`; `draws.answered` =
   `draws.sealed` + `draws.unsealed`; `draws.lost` ≤ `limits.lost_draws`; `rescored_untested` and `fidelity_checked` 0
-  under `receipt`; `fidelity_checked` ≤ `fidelity_sample` and ≤ `n`; `pauses.count` and `pauses.seconds` within
+  under `receipt`; `fidelity_checked` = `fidelity_sample` and ≤ `n`; `pauses.count` and `pauses.seconds` within
   `pause_budget`, and `pauses.seconds` at most the window's length; each `tail.status` summing to at most
   `tail.selected`; `tail.errors` ≤ `tail.resolved`; and the **tail monitor does not trip** on (`tail.resolved`,
   `tail.errors`) at `tail_level` (§1.3).
@@ -660,7 +666,7 @@ addition, a consumer that automates under a v1.6 certificate:
 - holds the certificate's `attempt`, `preregistration.digest` and `record_range` with each decision it makes under
   it, so the decision can be traced to the measurement.
 - treats the certificate as in force only while the post-certification monitor, continuing from the record after
-  `record_range.last`, has not tripped; `expires_at` is an upper limit, not a promise of stability until then.
+  `record_range.last`, has not tripped; `expires_at` is an upper limit only.
 - refuses a certificate whose `preregistration.digest` is not the digest of the pre-registration it sealed, when it
   holds that pre-registration (the control plane does).
 
