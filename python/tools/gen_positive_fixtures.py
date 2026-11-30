@@ -762,10 +762,18 @@ def _rec(tag: str) -> str:
 
 
 def _cp_band(n: int, e: int) -> dict[str, float]:
+    """The v1.6 fixtures' Clopper-Pearson band, rounded outward to 12 significant digits. The beta quantile's last
+    bit differs between platforms' maths libraries; rounding outward keeps the fixtures byte-identical everywhere
+    and the band no narrower than the exact interval."""
+    from decimal import ROUND_CEILING, ROUND_FLOOR, Context, Decimal
+
     from decision_cert.issue import stats
 
+    def outward(x: float, rounding: str) -> float:
+        return float(Context(prec=12, rounding=rounding).plus(Decimal(x))) if 0.0 < x < 1.0 else x
+
     low, high = stats.band(n, e, 0.95)
-    return {"level": 0.95, "low": low, "high": high}
+    return {"level": 0.95, "low": outward(low, ROUND_FLOOR), "high": outward(high, ROUND_CEILING)}
 
 
 def first_crossing(errors: int, alpha: float, delta_c: float) -> int:
