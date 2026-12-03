@@ -1,5 +1,5 @@
 {
-  "_comment": "Branchpoint bp2 bucket + unit_tag golden (seam-runtime is the source copy for the seam hub golden manifest). Produced by scripts/branchpoint_bucket_golden.py --write from the spec formulas and checked by the seamd branchpoint unit tests. key_hex is a TEST key. Units are hashed as their UTF-8 bytes (unit_utf8_hex), no normalisation. Never edit by hand: a changed value is a changed allocation or unit_tag for every sealed record.",
+  "_comment": "Branchpoint bp2 bucket + unit_tag golden (the producer holder's copy is the source for the golden hub manifest). Produced by scripts/branchpoint_bucket_golden.py --write from the spec formulas and checked by the reference implementation's branchpoint unit tests. key_hex is a TEST key. Units are hashed as their UTF-8 bytes (unit_utf8_hex), no normalisation. Never edit by hand: a changed value is a changed allocation or unit_tag for every sealed record.",
   "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
   "tenant": "t-golden",
   "experiment_id": "01JBP9000000000000000000AB",
