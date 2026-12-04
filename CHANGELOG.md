@@ -3,11 +3,11 @@
 All notable changes to this repository. The spec (`decision-certificate.v1`, `v1.1`, `v1.2`, `v1.3`, `v1.4`, `v1.5`, `v1.6` and `v1.7`, all
 frozen) is versioned separately; this log covers the crate, the verifiers, the fixtures and the docs.
 
-## Unreleased
+## 0.11.0 — 2026-12-04 (tag `v0.11.0`)
 
 `decision-certificate.v1.7` (**frozen** 2026-12-04): challenger attempts beside a certified champion, release trains,
 and the delta budget across attempts. v1 to v1.6 are unchanged, and so are their fixtures, counting vectors and
-verdicts. The version moves to 0.11.0; the release tag waits for the owner's go.
+verdicts.
 
 - **Spec and schema** `spec/decision-certificate.v1.7.md` and `.schema.json`: a v1.6 certificate plus `sequential.role`
   (`standalone` or `challenger`), `sequential.challenger` (the champion cited by id, spec, attempt, pre-registration
