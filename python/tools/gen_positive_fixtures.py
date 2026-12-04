@@ -59,6 +59,8 @@ V13 = FIXTURES / "v1.3"
 V14 = FIXTURES / "v1.4"
 V15 = FIXTURES / "v1.5"
 V16 = FIXTURES / "v1.6"
+V17 = FIXTURES / "v1.7"
+V17_PROMOTION = FIXTURES / "v1.7-promotion"
 FROM_V1_4 = (ct.SPEC_V1_4, ct.SPEC_V1_5)  # the specs with the v1.4 fields
 FROM_V1_3 = (ct.SPEC_V1_3, *FROM_V1_4)  # the specs with the v1.3 fields
 FROM_V1_2 = (ct.SPEC_V1_2, *FROM_V1_3)  # the specs with the v1.2 fields
@@ -725,7 +727,7 @@ def mutations(spec: str = ct.SPEC_V1) -> list[dict[str, Any]]:
 def _mutated(
     body0: dict[str, Any], key: Ed25519PrivateKey, only: str | None, schema: dict[str, Any], spec: str
 ) -> list[dict[str, Any]]:
-    tenant = TENANT if spec in (ct.SPEC_V1_5, ct.SPEC_V1_6) else None
+    tenant = TENANT if spec in (ct.SPEC_V1_5, ct.SPEC_V1_6, ct.SPEC_V1_7) else None
     out = []
     for path in _paths(body0):
         if only is not None and path[0] != only:
@@ -803,6 +805,7 @@ def v16_base(
     unclassifiable: int = 0,
     verification: str = "recompute",
     unit_source: str = "decision_id",
+    delta: float = V16_DELTA,
 ) -> dict[str, Any]:
     """A v1.6 certificate whose counts agree with `results` [(class, n, errors)] and the pre-registration;
     `rule` the no-news label (None: missing outcomes count as errors), `basis` the counting basis, `unclassifiable`
@@ -812,7 +815,7 @@ def v16_base(
     options = options or ["yes", "no"]
     automate = automate or list(options)
     k = len(results)
-    delta_c = V16_DELTA / float(k)
+    delta_c = delta / float(k)
     tested = sum(n for _, n, _ in results) - (k - 1) * unclassifiable
     errors = sum(e for _, _, e in results) - (k - 1) * unclassifiable
     band = _cp_band(tested, errors)
@@ -827,7 +830,7 @@ def v16_base(
         method="confidence_sequence",
         risk="automated_error",
         alpha=V16_ALPHA,
-        delta=V16_DELTA,
+        delta=delta,
         n=V16_N,
         n_cal=V16_N,
         n_temperature=0,
@@ -1529,6 +1532,444 @@ def _v16_set(root: Path) -> dict[Path, str]:
     return files
 
 
+# ---------- v1.7: challenger attempts, release trains and the delta budget (spec v1.7) ----------
+
+# A control plane's READY refuses an attempt above 0.02, its per-READY debit (spec v1.7 §1.5): every v1.7 fixture, and
+# the v1.6 champion beside it, seals delta = 0.02, a debit of 20000 ppm against 0.1 per rolling year.
+V17_DELTA = 0.02
+V17_BUDGET = {"window_days": 365, "total_ppm": 100000, "spent_ppm": 20000, "debit_ppm": 20000}
+# a challenger beside the v1.6 champion `v17_v16()`: pre-registered after the champion was issued and before it
+# expires, measured over four weekly cycles, issued before the champion expires
+V17_DATES = {
+    "sealed": "2026-11-13T00:00:00Z",
+    "start": "2026-11-14T00:00:00Z",
+    "end": "2026-12-12T00:00:00Z",
+    "cutoff": "2027-01-12T00:00:00Z",
+    "fitted": "2027-01-12T06:00:00Z",
+    "expires": "2027-04-12T00:00:00Z",
+}
+V17_NOW = "2027-01-20T00:00:00Z"  # a promotion time before both certificates' expires_at
+
+
+def v17_v16(**kw: Any) -> dict[str, Any]:
+    """`v16_base(**kw)` at delta `V17_DELTA`, with counts that cross there."""
+    return v16_base(**{"results": [(None, 320, 5)], "delta": V17_DELTA, **kw})
+
+
+V17_SALT = hashlib.sha256(b"decision-cert v1.7 fixture challenger salt").hexdigest()  # a TEST salt
+V17_EXPERIMENT = "exp-01JD7Q2M8V0000000000000002"
+
+
+def v17_base(
+    champion: dict[str, Any] | None = None,
+    changes: Sequence[str] = (),
+    *,
+    budget: dict[str, int] | None = None,
+    attempt: str = "att-2026-11-13-1",
+    model_id: str | None = None,
+    config: bytes | None = None,
+    eligibility: list[str] | None = None,
+    **kw: Any,
+) -> dict[str, Any]:
+    """A v1.7 certificate: `v17_v16(**kw)` with role, challenger and budget. With `champion` (a signed v1.6 or v1.7
+    certificate) it is a challenger beside it, dated after it (`V17_DATES`), citing it and declaring `changes`;
+    `model_id`, `config` (the frozen configuration's bytes) and `eligibility` change those values."""
+    out = v17_v16(**kw)
+    out.update(spec=ct.SPEC_V1_7, issuer={"tool": "decision-cert", "version": "0.11.0"})
+    s = out["sequential"]
+    p = s["preregistration"]
+    if champion is not None:
+        d = V17_DATES
+        out.update(window={"start": d["start"], "end": d["end"]}, fitted_at=d["fitted"], expires_at=d["expires"])
+        s["attempt"] = attempt
+        p["digest"] = "sha256:" + hashlib.sha256(f"sealed pre-registration {attempt}".encode()).hexdigest()
+        p["sealed_at"] = d["sealed"]
+        s["record_range"].update(cutoff=d["cutoff"], revision_from=5, revision_to=6)
+        if p["exploration"] is not None:
+            p["exploration"].update(experiment_id=V17_EXPERIMENT, salt_commitment=dc.salt_commitment(V17_SALT))
+            p["exploration"]["salt"] = V17_SALT
+    if model_id is not None:
+        out["model_id"] = model_id
+    if config is not None:
+        p["config_digest"] = "sha256:" + hashlib.sha256(config).hexdigest()
+    if eligibility is not None:
+        p["eligibility"] = eligibility
+    s["role"] = "standalone" if champion is None else "challenger"
+    s["challenger"] = (
+        None if champion is None else {"champion": ct.champion_citation(champion), "changes": list(changes)}
+    )
+    s["budget"] = dict(budget or V17_BUDGET)
+    return out
+
+
+V17_RELEASE = "b1/lightgbm@lgbm-4.8.0-seed7"  # the challenger's model release in a release train
+
+
+def v17_champion() -> dict[str, Any]:
+    """The v1.6 champion every challenger fixture runs beside: `v17_v16()`, signed."""
+    return ct.sign(v17_v16(), KEY)
+
+
+def v17_fixtures() -> dict[str, dict[str, Any]]:
+    """The v1.7 set: standalone and challenger attempts under both bases, a renewal, a hosted signer, and a
+    certificate a verifier must refuse for each check of spec v1.7 §2.5, §3 and §4.1."""
+    op = moded(keys(KEY))
+    hosted_keys = {**op, **moded(keys(HOSTED), HOST)}
+    champion = v17_champion()
+    out: V16Out = {}
+
+    def ok(name: str, cert: dict[str, Any], key: Ed25519PrivateKey = KEY, trusted: dict[str, Any] = op) -> None:
+        out[name] = (ct.sign(cert, key), trusted, True, None)
+
+    def bad(name: str, cert: dict[str, Any], error: str, **kw: Any) -> None:
+        signed = kw.get("signed") or ct.sign(cert, kw.get("key", KEY), tenant=kw.get("tenant"))
+        out[name] = (signed, kw.get("trusted", op), False, error)
+
+    def release() -> dict[str, Any]:
+        return v17_base(champion, ["model_release"], model_id=V17_RELEASE)
+
+    ok("valid_standalone", v17_base())
+    ok("valid_standalone_ground_truth", v17_base(basis="ground_truth", rule="no"))
+    ok("valid_challenger_model_release", release())
+    ok(
+        "valid_challenger_ground_truth_shadow",
+        v17_base(champion, ["model_release"], model_id=V17_RELEASE, basis="ground_truth", rule="no"),
+    )
+    ok("valid_challenger_renewal", v17_base(champion))
+    ok(
+        "valid_challenger_train",
+        v17_base(
+            champion,
+            ["configuration", "eligibility", "model_release"],
+            model_id=V17_RELEASE,
+            config=b"frozen configuration, train 2",
+            eligibility=["max_amount", "min_tenure"],
+        ),
+    )
+    hosted = release()
+    hosted["signer"] = {"mode": "hosted", "host": ct.key_id(HOST.public_key())}
+    ok("valid_challenger_hosted", hosted, HOSTED, hosted_keys)
+    ok("valid_budget_spent_to_total", v17_base(budget={**V17_BUDGET, "spent_ppm": 80000}))
+    ok("valid_challenger_beside_v1_7_champion", v17_base(ct.sign(v17_base(), KEY), attempt="att-2026-11-13-2"))
+
+    def edit(name: str, error: str, change: Any, base: dict[str, Any] | None = None, **kw: Any) -> None:
+        cert = copy.deepcopy(base) if base is not None else release()
+        change(cert)
+        bad(name, cert, error, **kw)
+
+    def seq(c: dict[str, Any]) -> Any:
+        return c["sequential"]
+
+    def cited(c: dict[str, Any]) -> Any:
+        return c["sequential"]["challenger"]["champion"]
+
+    def budget(c: dict[str, Any]) -> Any:
+        return c["sequential"]["budget"]
+
+    # §2.2: the role
+    role = "role must be standalone with challenger null"
+    edit("invalid_standalone_with_challenger", role, lambda c: seq(c).update(role="standalone"))
+    edit("invalid_challenger_without_champion", role, lambda c: seq(c).update(role="challenger"), v17_base())
+    edit("invalid_role_unknown", role, lambda c: seq(c).update(role="shadow"))
+    # §2.4, §2.5: the budget
+    ranges = "budget: window_days 1 to 3650"
+    edit("invalid_budget_window_zero", ranges, lambda c: budget(c).update(window_days=0))
+    edit("invalid_budget_window_long", ranges, lambda c: budget(c).update(window_days=3651))
+    edit("invalid_budget_total_zero", ranges, lambda c: budget(c).update(total_ppm=0))
+    edit("invalid_budget_total_whole", ranges, lambda c: budget(c).update(total_ppm=1000000))
+    edit("invalid_budget_spent_whole", ranges, lambda c: budget(c).update(spent_ppm=1000000))
+    edit("invalid_budget_debit_zero", ranges, lambda c: budget(c).update(debit_ppm=0))
+    ledger = "budget: delta must be debit_ppm / 10^6"
+    edit("invalid_budget_debit_not_delta", ledger, lambda c: budget(c).update(debit_ppm=50000))
+    edit("invalid_budget_overspent", ledger, lambda c: budget(c).update(spent_ppm=80001))
+    # §2.3, §2.5: the champion and the changes
+    names = "challenger changes must be distinct names"
+    edit("invalid_changes_unknown", names, lambda c: seq(c)["challenger"].update(changes=["model_release", "prompt"]))
+    edit(
+        "invalid_changes_unsorted",
+        names,
+        lambda c: seq(c)["challenger"].update(changes=["model_release", "alpha"]),
+    )
+    edit(
+        "invalid_changes_repeated",
+        names,
+        lambda c: seq(c)["challenger"].update(changes=["model_release", "model_release"]),
+    )
+    forms = "challenger champion: certificate_id"
+    edit("invalid_champion_id_form", forms, lambda c: cited(c).update(certificate_id="sha256:AB"))
+    edit("invalid_champion_spec_v1_5", forms, lambda c: cited(c).update(spec=ct.SPEC_V1_5))
+    edit("invalid_champion_attempt_form", forms, lambda c: cited(c).update(attempt="a b"))
+    edit("invalid_champion_model_id_form", forms, lambda c: cited(c).update(model_id="lightgbm"))
+    edit("invalid_champion_manifest_form", forms, lambda c: cited(c).update(manifest_hash="ab"))
+    edit(
+        "invalid_sealed_at_champion_expiry",
+        "pre-registered before its champion's expires_at",
+        lambda c: cited(c).update(expires_at=V17_DATES["sealed"]),
+    )
+    edit(
+        "invalid_champion_expiry_leap_second",
+        "no leap second",
+        lambda c: cited(c).update(expires_at="2027-02-10T23:59:60Z"),
+    )
+    edit(
+        "invalid_champion_expiry_form",
+        "is not YYYY-MM-DDTHH:MM:SSZ",
+        lambda c: cited(c).update(expires_at="2027-02-10"),
+    )
+    same = "a challenger's attempt and pre-registration differ from its champion's"
+    edit("invalid_same_attempt", same, lambda c: seq(c).update(attempt=cited(c)["attempt"]))
+    edit(
+        "invalid_same_preregistration",
+        same,
+        lambda c: seq(c)["preregistration"].update(digest=cited(c)["preregistration_digest"]),
+    )
+    edit(
+        "invalid_same_experiment",
+        "experiment_id differs from its champion's",
+        lambda c: seq(c)["preregistration"]["exploration"].update(experiment_id=cited(c)["experiment_id"]),
+    )
+    release_msg = "challenger changes list model_release exactly when"
+    edit("invalid_release_not_listed", release_msg, lambda c: seq(c)["challenger"].update(changes=[]))
+    edit("invalid_release_listed_unchanged", release_msg, lambda c: c.update(model_id=cited(c)["model_id"]))
+    edit(
+        "invalid_manifest_changed_unlisted",
+        release_msg,
+        lambda c: c.update(manifest_hash="sha256:" + "cd" * 32),
+        v17_base(champion),
+    )
+    # a v1.6 check still applies to a v1.7 certificate, and so do v1.2's and v1.3's
+    edit("invalid_v1_6_check_still_applies", "did not cross", lambda c: seq(c)["results"][0].update(errors=40))
+    edit(
+        "invalid_automate_options_not_options",
+        "automate_options must name one or more of the options",
+        lambda c: c.update(automate_options=["yes", "maybe"]),
+    )
+    edit(
+        "invalid_confidence_bins_not_rising",
+        "confidence_bins must rise strictly from 0 to 1",
+        lambda c: c.update(confidence_bins=[0, 0.9, 0.5, 1]),
+    )
+    edit(
+        "invalid_temperature_negative",
+        "temperature",
+        lambda c: c["calibration_map"]["params"].update(temperature=-1.0),
+    )
+
+    # the fields of another spec
+    for f in ("role", "challenger", "budget"):
+        edit(f"invalid_missing_{f}", f"missing field `{f}`", lambda c, f=f: seq(c).pop(f))
+    edit("invalid_unknown_budget_field", "unknown field `refund_ppm`", lambda c: budget(c).update(refund_ppm=0))
+    edit("invalid_unknown_champion_field", "unknown field `alpha`", lambda c: cited(c).update(alpha=0.05))
+    edit("invalid_unknown_sequential_field", "unknown field `ucb`", lambda c: seq(c).update(ucb=0.04))
+    in_v16 = release()
+    in_v16["spec"] = ct.SPEC_V1_6
+    bad("invalid_challenger_in_v1_6", in_v16, "unknown field `budget`")
+
+    # the tenant, key, signed bytes, flow and environment (spec v1.7 §3, §4.1)
+    body = {k: v for k, v in release().items() if k != "signature"}
+    body["signer_key_id"] = ct.key_id(KEY.public_key())
+    v16_framed = {
+        **body,
+        "signature": ct.b64url(KEY.sign(dc.signed_bytes_v1_6(TENANT, ct.canonical(body)))),
+    }  # the v1.6 message over a v1.7 body: a v1.7 signature never verifies as v1.6, or the reverse (spec v1.7 §3)
+    bad("invalid_signed_with_v1_6_context", {}, "signature", signed=v16_framed)
+    bad("invalid_signature_over_bare_jcs", {}, "signature", signed=sign_bare(release(), KEY))
+    bad("invalid_prefix_for_another_tenant", release(), "signature", tenant="other-bank")
+    other = release()
+    other["tenant"] = "other-bank"
+    bad("invalid_wrong_tenant", other, "is for tenant other-bank")
+    bad("invalid_key_not_in_tenant_set", release(), "not a trusted key", key=OTHER)
+    bad("invalid_operator_key_on_hosted_cert", hosted, "may not sign in this mode")
+    tampered = ct.sign(release(), KEY)
+    tampered["sequential"]["budget"]["spent_ppm"] = 0  # less spent after signing: still in budget, never verifies
+    out["invalid_tampered_budget"] = (tampered, op, False, "signature")
+    expect = {"invalid_wrong_flow": (TENANT, "card-disputes", ENV), "invalid_wrong_env": (TENANT, FLOW, "sandbox")}
+    bad("invalid_wrong_flow", release(), "is for flow loan-intake")
+    bad("invalid_wrong_env", release(), "is for environment live")
+
+    result = {}
+    for name, (cert, trusted, valid, error) in out.items():
+        t, flow, env = expect.get(name, (TENANT, FLOW, ENV))
+        body = {k: v for k, v in cert.items() if k != "signature"}
+        result[name] = {
+            "name": name,
+            "certificate": cert,
+            "tenant": t,
+            "flow": flow,
+            "env": env,
+            "keys": trusted,
+            "body_jcs_b64": base64.b64encode(ct.canonical(body)).decode(),
+            "certificate_id": ct.certificate_id(cert),
+            "valid": valid,
+            "error": error,
+        }
+    return result
+
+
+def v17_mutations() -> list[dict[str, Any]]:
+    """Signed v1.7 certificates the schema rejects, one per field and edit of `sequential`'s role, challenger and
+    budget, from a challenger certificate and a standalone one."""
+    fx = v17_fixtures()
+    schema = ct.schema(ct.SPEC_V1_7)
+    out = []
+    for start in ("valid_challenger_model_release", "valid_standalone"):
+        cert0 = fx[start]["certificate"]
+        body0 = {k: v for k, v in cert0.items() if k not in ("signature", "signer_key_id")}
+        out += [
+            m
+            for m in _mutated(body0, KEY, "sequential", schema, ct.SPEC_V1_7)
+            if m["path"].split(".")[1:2] and m["path"].split(".")[1] in dc._challenger.FIELDS
+        ]
+    return out
+
+
+def v17_promotions() -> dict[str, dict[str, Any]]:
+    """Promotion vectors (spec v1.7 §4.2): a challenger, the champion it would replace, the expected tenant, flow,
+    environment and `now`, and the verdict of `verify_promotion`."""
+    op = moded(keys(KEY))
+    champion = v17_champion()
+    out: dict[str, tuple[dict[str, Any], dict[str, Any], str, bool, str | None]] = {}
+
+    def case(name: str, challenger: dict[str, Any], champ: dict[str, Any], error: str | None = None, **kw: Any) -> None:
+        signed = challenger if "signature" in challenger else ct.sign(challenger, KEY)
+        out[name] = (signed, champ, kw.get("now", V17_NOW), error is None, error)
+
+    def release(champ: dict[str, Any] = champion, **kw: Any) -> dict[str, Any]:
+        return v17_base(champ, ["model_release"], model_id=V17_RELEASE, **kw)
+
+    case("valid_model_release", release(), champion)
+    case("valid_renewal", v17_base(champion), champion)
+    case(
+        "valid_train",
+        v17_base(
+            champion,
+            ["configuration", "eligibility", "model_release"],
+            model_id=V17_RELEASE,
+            config=b"frozen configuration, train 2",
+            eligibility=["max_amount", "min_tenure"],
+        ),
+        champion,
+    )
+    case("valid_shadow", release(basis="ground_truth", rule="no"), champion)
+    v17_champ = ct.sign(v17_base(), KEY)
+    case("valid_beside_v1_7_champion", v17_base(v17_champ, attempt="att-2026-11-13-2"), v17_champ)
+    case("valid_just_before_champion_expiry", release(), champion, now="2027-02-09T23:59:59Z")
+
+    np = "challenger is not promotable: "
+    case("invalid_standalone", v17_base(), champion, np + "the certificate is a standalone attempt")
+    tampered = copy.deepcopy(champion)
+    tampered["sequential"]["results"][0]["errors"] = 4
+    case("invalid_champion_tampered", release(), tampered, np + "the champion does not verify")
+    v15 = ct.sign(make_base(ct.SPEC_V1_5), KEY)
+    case("invalid_champion_v1_5", release(), v15, np + "the champion does not verify: certificate is not a valid")
+    other_flow = v17_v16()
+    other_flow["sequential"]["flow"] = "card-disputes"
+    other_flow = ct.sign(other_flow, KEY)
+    case("invalid_champion_other_flow", release(other_flow), other_flow, np + "the champion does not verify")
+    renewal_champ = ct.sign(v17_v16(rule="yes"), KEY)
+    case(
+        "invalid_not_the_cited_champion",
+        release(),
+        renewal_champ,
+        np + "the champion is not the certificate the challenger cites: its certificate_id differs",
+    )
+    other_domain = v17_v16()
+    other_domain["domain"] = "card-limit"
+    other_domain = ct.sign(other_domain, KEY)
+    case(
+        "invalid_domain_differs",
+        release(other_domain),
+        other_domain,
+        np + "the champion and the challenger differ in domain, decision or options",
+    )
+    early = release()
+    early["sequential"]["preregistration"]["sealed_at"] = "2026-11-12T03:00:00Z"  # before the champion's fitted_at
+    case(
+        "invalid_sealed_before_champion_issued",
+        early,
+        champion,
+        np + "the challenger was pre-registered before its champion was issued (fitted_at)",
+    )
+    case(
+        "invalid_eligibility_changed_unlisted",
+        release(eligibility=["max_amount", "min_tenure"]),
+        champion,
+        np + "changes must list eligibility",
+    )
+    case(
+        "invalid_rule_listed_unchanged",
+        v17_base(champion, ["model_release", "rule"], model_id=V17_RELEASE),
+        champion,
+        np + "changes must list rule",
+    )
+    case(
+        "invalid_classes_changed_unlisted",
+        release(results=[("east", 200, 1), ("north", 150, 0), ("west", 400, 6)], by="segment", field="region"),
+        champion,
+        np + "changes must list classes",
+    )
+    case(
+        "invalid_renewal_new_configuration",
+        v17_base(champion, config=b"frozen configuration, train 2"),
+        champion,
+        np + "a renewal (no changes) pre-registers its champion's config_digest",
+    )
+    case(
+        "invalid_configuration_listed_unchanged",
+        v17_base(champion, ["configuration", "model_release"], model_id=V17_RELEASE),
+        champion,
+        np + "changes lists configuration, but the config_digest is the champion's",
+    )
+    low_alpha = ct.sign(v17_v16(), KEY)
+    raised = release()
+    raised["alpha"] = 0.06
+    raised["sequential"]["challenger"]["changes"] = ["alpha", "model_release"]
+    case("invalid_alpha_raised", raised, low_alpha, np + "a promotion never raises alpha")
+    case("invalid_champion_expired", release(), champion, np + "the champion has expired", now=V16_EXPIRES)
+    bad_sig = ct.sign(release(), KEY)
+    bad_sig["sequential"]["budget"]["spent_ppm"] = 0
+    case("invalid_challenger_tampered", bad_sig, champion, "signature")
+
+    result = {}
+    for name, (ch, champ, now, valid, error) in out.items():
+        result[name] = {
+            "name": name,
+            "challenger": ch,
+            "champion": champ,
+            "tenant": TENANT,
+            "flow": FLOW,
+            "env": ENV,
+            "keys": op,
+            "now": now,
+            "valid": valid,
+            "error": error,
+        }
+    return result
+
+
+def _v17_set(root: Path) -> dict[Path, str]:
+    files = {root / f"{n}.json": json.dumps(f, indent=2, ensure_ascii=False) + "\n" for n, f in v17_fixtures().items()}
+    m = {
+        "tenant": TENANT,
+        "flow": FLOW,
+        "env": ENV,
+        "keys": {**moded(keys(KEY)), **moded(keys(HOSTED), HOST)},
+        "cases": v17_mutations(),
+    }
+    assert len(m["cases"]) > 40
+    files[root / "mutations" / "schema_invalid.json"] = json.dumps(m, indent=1, ensure_ascii=False) + "\n"
+    return files
+
+
+def _v17_promotion_set(root: Path) -> dict[Path, str]:
+    files = {
+        root / f"{n}.json": json.dumps(f, indent=2, ensure_ascii=False) + "\n" for n, f in v17_promotions().items()
+    }
+    lines = [f"{hashlib.sha256(t.encode()).hexdigest()}  {p.relative_to(root).as_posix()}" for p, t in files.items()]
+    files[root / "PROMOTION.sha256"] = "\n".join(sorted(lines, key=lambda x: x.split("  ")[1])) + "\n"
+    return files
+
+
 def _set(spec: str, root: Path) -> dict[Path, str]:
     files = {root / f"{n}.json": json.dumps(f, indent=2, ensure_ascii=False) + "\n" for n, f in fixtures(spec).items()}
     m: dict[str, Any] = {"keys": keys(KEY), "cases": mutations(spec)}
@@ -1552,7 +1993,8 @@ def rendered() -> dict[Path, str]:
     v14 = _with_manifest(_set(ct.SPEC_V1_4, V14), V14)
     v15 = _with_manifest(_set(ct.SPEC_V1_5, V15), V15)
     v16 = _with_manifest(_v16_set(V16), V16)
-    return {**files, **v11, **v12, **v13, **v14, **v15, **v16}
+    v17 = _with_manifest(_v17_set(V17), V17)
+    return {**files, **v11, **v12, **v13, **v14, **v15, **v16, **v17, **_v17_promotion_set(V17_PROMOTION)}
 
 
 def main() -> int:

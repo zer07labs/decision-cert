@@ -24,7 +24,7 @@ import rfc8785
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from . import _ed25519, _map, _sequential
+from . import _challenger, _ed25519, _map, _sequential
 from ._monitor import Histogram
 
 #: The `spec` of a certificate produced by the v1 procedure.
@@ -44,14 +44,19 @@ SPEC_V1_5 = "decision-certificate.v1.5"
 #: The `spec` of a v1.6 certificate: v1.5's fields, with fixed values for the calibration split, and the
 #: `sequential` block; method `confidence_sequence`, risk `automated_error`.
 SPEC_V1_6 = "decision-certificate.v1.6"
+#: The `spec` of a v1.7 certificate: v1.6, plus the attempt's role (standalone or challenger, with the champion it
+#: runs beside) and its delta budget, in `sequential`.
+SPEC_V1_7 = "decision-certificate.v1.7"
 #: Every `spec` this verifier accepts. v1 and v1.1 have the same fields; v1.2 adds some
 #: (`V1_2_FIELDS`), v1.3 more (`V1_3_FIELDS`), v1.4 more again (`V1_4_FIELDS`), v1.5 more again
-#: (`V1_5_FIELDS`), v1.6 one more (`sequential`).
-SPECS = (SPEC, SPEC_V1_1, SPEC_V1_2, SPEC_V1_3, SPEC_V1_4, SPEC_V1_5, SPEC_V1_6)
+#: (`V1_5_FIELDS`), v1.6 one more (`sequential`), v1.7 three more inside it.
+SPECS = (SPEC, SPEC_V1_1, SPEC_V1_2, SPEC_V1_3, SPEC_V1_4, SPEC_V1_5, SPEC_V1_6, SPEC_V1_7)
 #: The context string a v1.5 signature's bytes start with (spec v1.5 §3).
 CONTEXT_V1_5 = "decision-cert/certificate.v1.5"
 #: The context string a v1.6 signature's bytes start with (spec v1.6 §3).
 CONTEXT_V1_6 = "decision-cert/certificate.v1.6"
+#: The context string a v1.7 signature's bytes start with (spec v1.7 §3).
+CONTEXT_V1_7 = "decision-cert/certificate.v1.7"
 #: The longest `tenant` (spec v1.5 §2).
 MAX_TENANT = 128
 #: The fields a v1.2 or v1.3 certificate has and a v1 or v1.1 certificate must not: top level, and
@@ -132,6 +137,13 @@ class WrongEnv(CertError):
 
     def __init__(self, env: str) -> None:
         super().__init__(f"certificate is for environment {env}, not the expected environment")
+
+
+class NotPromotable(CertError):
+    """v1.7 §4.2: the pair of certificates does not allow the promotion, with the reason."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(f"challenger is not promotable: {reason}")
 
 
 class _TypeError(Exception):
@@ -413,6 +425,34 @@ _sequential_block = _struct(
         ),
     },
 )
+_attempt_role = _struct(
+    "AttemptRole",
+    {
+        "role": _string,
+        "challenger": _nullable(
+            _struct(
+                "Challenger",
+                {
+                    "champion": _struct(
+                        "Champion",
+                        {
+                            "certificate_id": _string,
+                            "spec": _string,
+                            "attempt": _string,
+                            "preregistration_digest": _string,
+                            "experiment_id": _nullable(_string),
+                            "model_id": _string,
+                            "manifest_hash": _nullable(_string),
+                            "expires_at": _string,
+                        },
+                    ),
+                    "changes": _seq(_string),
+                },
+            )
+        ),
+        "budget": _struct("Budget", {"window_days": _u32, "total_ppm": _u32, "spent_ppm": _u32, "debit_ppm": _u32}),
+    },
+)
 _certificate = _struct(
     "Certificate",
     {
@@ -511,8 +551,8 @@ def _check(c: Mapping[str, Any]) -> None:
     if c["spec"] not in SPECS:
         raise bad(
             "spec is not decision-certificate.v1, decision-certificate.v1.1, decision-certificate.v1.2, "
-            "decision-certificate.v1.3, decision-certificate.v1.4, decision-certificate.v1.5 or "
-            "decision-certificate.v1.6"
+            "decision-certificate.v1.3, decision-certificate.v1.4, decision-certificate.v1.5, "
+            "decision-certificate.v1.6 or decision-certificate.v1.7"
         )
     _check_fields_for_spec(c)
     opts = c["options"]
@@ -521,7 +561,8 @@ def _check(c: Mapping[str, Any]) -> None:
     if not all((c["domain"], c["decision"], c["calibration_map"]["kind"], c["issuer"]["tool"], c["issuer"]["version"])):
         raise bad("domain, decision, calibration_map.kind and issuer must be non-empty")
     method, risk, delta, ucb = c["method"], c["risk"], c["delta"], c["ucb"]
-    v16 = c["spec"] == SPEC_V1_6
+    v17 = c["spec"] == SPEC_V1_7  # a v1.6 certificate with three more fields (spec v1.7 §2.1)
+    v16 = c["spec"] == SPEC_V1_6 or v17
     v15 = c["spec"] == SPEC_V1_5 or v16
     v14 = c["spec"] == SPEC_V1_4 or v15
     ltt_risks = ("selective_error", "selective_cost") if v14 else ("selective_error",)
@@ -579,11 +620,11 @@ def _check(c: Mapping[str, Any]) -> None:
     if c["window"] is not None:
         timestamp(c["window"]["start"])
         timestamp(c["window"]["end"])
-    if c["spec"] in (SPEC_V1_2, SPEC_V1_3, SPEC_V1_4, SPEC_V1_5, SPEC_V1_6):
+    if c["spec"] in (SPEC_V1_2, SPEC_V1_3, SPEC_V1_4, SPEC_V1_5, SPEC_V1_6, SPEC_V1_7):
         _check_histograms(c)
         if (msg := _map.check(c["calibration_map"], len(opts))) is not None:
             raise Invalid(msg)
-    if c["spec"] in (SPEC_V1_3, SPEC_V1_4, SPEC_V1_5, SPEC_V1_6):
+    if c["spec"] in (SPEC_V1_3, SPEC_V1_4, SPEC_V1_5, SPEC_V1_6, SPEC_V1_7):
         _check_automated(c)
     if v14:
         _check_cost(c)
@@ -597,6 +638,8 @@ def _check(c: Mapping[str, Any]) -> None:
         ):
             raise bad('signer must be {"mode": "operator"} or {"mode": "hosted", "host": "ed25519:<16 hex>"}')
     if v16 and (msg := _sequential.check(c)) is not None:
+        raise Invalid(msg)
+    if v17 and (msg := _challenger.check(c)) is not None:
         raise Invalid(msg)
 
 
@@ -618,7 +661,7 @@ def _check_fields_for_spec(c: Mapping[str, Any]) -> None:
     earlier certificate none of them, at the top level and in every segment. A certificate whose
     fields belong to another spec is refused as a spec it is not, so a v1.1-shaped certificate naming
     v1.2, or a v1.2-shaped one naming v1.3, is still refused as an unknown spec."""
-    v16 = c["spec"] == SPEC_V1_6
+    v16 = c["spec"] in (SPEC_V1_6, SPEC_V1_7)
     v15 = c["spec"] == SPEC_V1_5 or v16
     v14 = c["spec"] == SPEC_V1_4 or v15
     v13 = c["spec"] == SPEC_V1_3 or v14
@@ -929,6 +972,12 @@ class Verified:
         seq: Mapping[str, Any] | None = self._typed.get("sequential")
         return seq
 
+    def attempt_role(self) -> Mapping[str, Any] | None:
+        """A v1.7 certificate's role, the champion a challenger runs beside, and its delta budget
+        (`{role, challenger, budget}`); None before v1.7."""
+        role: Mapping[str, Any] | None = self._typed.get("attempt_role")
+        return role
+
     def signer(self) -> Mapping[str, Any] | None:
         """Who signed a v1.5 certificate, `{"mode": "operator"}` or `{"mode": "hosted", "host": ...}`;
         None before v1.5."""
@@ -948,6 +997,7 @@ class Verified:
             SPEC_V1_4,
             SPEC_V1_5,
             SPEC_V1_6,
+            SPEC_V1_7,
         ):
             return None
         if len(scores) != len(self._typed["options"]):
@@ -973,8 +1023,17 @@ def _read(v: Any) -> Mapping[str, Any]:
     """The typed, checked certificate."""
     if not isinstance(v, Mapping):
         raise Invalid("not a JSON object")
+    # A v1.7 certificate's role, challenger and budget are read apart from the v1.6 block, so a v1.6
+    # certificate is read, and refused, exactly as before (spec v1.7 §2.5).
+    body, role = v, None
+    seq = v.get("sequential")
+    if v.get("spec") == SPEC_V1_7 and isinstance(seq, Mapping):
+        role = {k: seq[k] for k in _challenger.FIELDS if k in seq}
+        body = {**v, "sequential": {k: x for k, x in seq.items() if k not in _challenger.FIELDS}}
     try:
-        typed: Mapping[str, Any] = _certificate(v)
+        typed: dict[str, Any] = _certificate(body)
+        if role is not None:
+            typed["attempt_role"] = _attempt_role(role)
     except _TypeError as e:
         raise Invalid(str(e)) from None
     _check(typed)
@@ -1017,9 +1076,16 @@ def signed_bytes_v1_6(tenant: str, body_jcs: bytes) -> bytes:
     return f"{CONTEXT_V1_6}\n{tenant}\n".encode() + hashlib.sha256(body_jcs).digest()
 
 
+def signed_bytes_v1_7(tenant: str, body_jcs: bytes) -> bytes:
+    """The fixed-size message a v1.7 signature covers: v1.6's, with the context string
+    `"decision-cert/certificate.v1.7"` (spec v1.7 §3). Signed by pure Ed25519."""
+    return f"{CONTEXT_V1_7}\n{tenant}\n".encode() + hashlib.sha256(body_jcs).digest()
+
+
 _V1_6_ONLY_SEQUENTIAL = (
     "a v1.6 certificate is verified with its expected tenant, flow and environment (verify_sequential)"
 )
+_V1_7_ONLY_ATTEMPT = "a v1.7 certificate is verified with its expected tenant, flow and environment (verify_attempt)"
 
 
 def verify(v: Any, keys: Mapping[str, str]) -> Verified:
@@ -1035,6 +1101,8 @@ def verify(v: Any, keys: Mapping[str, str]) -> Verified:
         raise Invalid("a v1.5 certificate is verified with its expected tenant (verify_for_tenant)")
     if typed["spec"] == SPEC_V1_6:
         raise Invalid(_V1_6_ONLY_SEQUENTIAL)
+    if typed["spec"] == SPEC_V1_7:
+        raise Invalid(_V1_7_ONLY_ATTEMPT)
     kid = typed["signer_key_id"]
     if kid not in keys:
         raise UntrustedKey(kid)
@@ -1096,6 +1164,8 @@ def verify_for_tenant(v: Any, tenant: str, keys: Mapping[str, TrustedKey]) -> Ve
     typed = _read(v)
     if typed["spec"] == SPEC_V1_6:
         raise Invalid(_V1_6_ONLY_SEQUENTIAL)
+    if typed["spec"] == SPEC_V1_7:
+        raise Invalid(_V1_7_ONLY_ATTEMPT)
     kid = typed["signer_key_id"]
     if typed["spec"] != SPEC_V1_5:
         if kid not in keys:
@@ -1128,6 +1198,103 @@ def verify_sequential(v: Any, tenant: str, keys: Mapping[str, TrustedKey], flow:
     if seq["env"] != env:
         raise WrongEnv(seq["env"])
     return verified
+
+
+def verify_attempt(v: Any, tenant: str, keys: Mapping[str, TrustedKey], flow: str, env: str) -> Verified:
+    """Verify `v`, a `decision-certificate.v1.7`, for the expected `tenant`, `flow` and `env` (spec v1.7 §4.1), and
+    read it. As `verify_sequential` does for v1.6: the schema, every v1.6 check and v1.7's (§2.5: the role, the
+    champion a challenger cites, the delta budget); v1.5's checks 1 to 4 over the v1.7 signed bytes built with the
+    expected `tenant`; then the flow (`WrongFlow`) and the environment (`WrongEnv`). Any other spec is refused. A
+    challenger's certificate takes force only by promotion: see `verify_promotion`."""
+    if not _tenant_ok(tenant):
+        raise Invalid(f"the expected tenant must be 1 to {MAX_TENANT} characters of A-Z a-z 0-9 . _ : -")
+    if not _tenant_ok(flow) or not _tenant_ok(env):
+        raise Invalid(f"the expected flow and environment must be 1 to {MAX_TENANT} characters of A-Z a-z 0-9 . _ : -")
+    typed = _read(v)
+    if typed["spec"] != SPEC_V1_7:
+        raise Invalid(f"verify_attempt verifies a {SPEC_V1_7} certificate, not {typed['spec']}")
+    verified = _tenant_bound(v, typed, tenant, keys, signed_bytes_v1_7)
+    seq = typed["sequential"]
+    if seq["flow"] != flow:
+        raise WrongFlow(seq["flow"])
+    if seq["env"] != env:
+        raise WrongEnv(seq["env"])
+    return verified
+
+
+def verify_promotion(
+    challenger: Any,
+    champion: Any,
+    tenant: str,
+    keys: Mapping[str, TrustedKey],
+    flow: str,
+    env: str,
+    now: dt.datetime,
+) -> Verified:
+    """Verify that `challenger` may replace `champion` as the certificate a domain automates under (spec v1.7 §4.2),
+    for the expected `tenant`, `flow` and `env` at the caller's `now`, and read the challenger.
+
+    The challenger verifies (`verify_attempt`) and is a challenger; the champion verifies (`verify_sequential` for
+    v1.6, `verify_attempt` for v1.7) for the same tenant, flow and environment; the champion's id and values are the
+    ones the challenger cites; the two share `domain`, `decision` and `options`; the champion was issued before the
+    challenger was pre-registered; `changes` lists exactly the changes that differ, a renewal keeps the champion's
+    `config_digest`; `alpha` is not raised; and `now` is before both certificates' `expires_at`. The challenger's own
+    failure is raised as it is; every other refusal is `NotPromotable`. Whether the champion is the certificate in
+    force in the revision the promotion replaces is the caller's to check."""
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("now must be timezone-aware")
+    ch = verify_attempt(challenger, tenant, keys, flow, env)
+    role = ch.attempt_role()
+    cited = None if role is None else role["challenger"]
+    if cited is None:
+        raise NotPromotable("the certificate is a standalone attempt, not a challenger")
+    spec = champion.get("spec") if isinstance(champion, Mapping) else None
+    try:
+        if spec == SPEC_V1_6:
+            cv = verify_sequential(champion, tenant, keys, flow, env)
+        elif spec == SPEC_V1_7:
+            cv = verify_attempt(champion, tenant, keys, flow, env)
+        else:
+            raise Invalid("the champion's spec is not decision-certificate.v1.6 or decision-certificate.v1.7")
+    except CertError as e:
+        raise NotPromotable(f"the champion does not verify: {e}") from None
+    a, b = ch._typed, cv._typed
+    sa, sb = a["sequential"], b["sequential"]
+    cp = cited["champion"]
+    exploration = sb["preregistration"]["exploration"]
+    own = (
+        ("certificate_id", certificate_id(champion) == cp["certificate_id"]),
+        ("spec", b["spec"] == cp["spec"]),
+        ("attempt", sb["attempt"] == cp["attempt"]),
+        ("preregistration_digest", sb["preregistration"]["digest"] == cp["preregistration_digest"]),
+        ("experiment_id", (None if exploration is None else exploration["experiment_id"]) == cp["experiment_id"]),
+        ("model_id", b["model_id"] == cp["model_id"]),
+        ("manifest_hash", b["manifest_hash"] == cp["manifest_hash"]),
+        ("expires_at", b["expires_at"] == cp["expires_at"]),
+    )
+    for name, same in own:
+        if not same:
+            raise NotPromotable(f"the champion is not the certificate the challenger cites: its {name} differs")
+    if a["domain"] != b["domain"] or a["decision"] != b["decision"] or a["options"] != b["options"]:
+        raise NotPromotable("the champion and the challenger differ in domain, decision or options")
+    if timestamp(b["fitted_at"]) > timestamp(sa["preregistration"]["sealed_at"]):
+        raise NotPromotable("the challenger was pre-registered before its champion was issued (fitted_at)")
+    changes = cited["changes"]
+    for name, differs in _challenger.differences((a, challenger), (b, champion)):
+        if differs != (name in changes):
+            raise NotPromotable(f"changes must list {name} exactly when the two certificates differ in it")
+    same_config = sa["preregistration"]["config_digest"] == sb["preregistration"]["config_digest"]
+    if not changes and not same_config:
+        raise NotPromotable("a renewal (no changes) pre-registers its champion's config_digest")
+    if "configuration" in changes and same_config:
+        raise NotPromotable("changes lists configuration, but the config_digest is the champion's")
+    if a["alpha"] > b["alpha"]:
+        raise NotPromotable("a promotion never raises alpha")
+    if cv.is_expired(now):
+        raise NotPromotable("the champion has expired")
+    if ch.is_expired(now):
+        raise NotPromotable("the challenger has expired")
+    return ch
 
 
 def _tenant_bound(

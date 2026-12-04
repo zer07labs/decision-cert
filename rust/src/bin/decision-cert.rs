@@ -7,7 +7,8 @@
 //! (with `--tenant`: of key entries, spec v1.5 §4).
 //! With `--tenant`, the certificate is verified for that expected tenant (any spec; a v1.5
 //! certificate needs it). With `--flow` and `--env` as well, it is verified as a v1.6 certificate for
-//! that tenant, flow and environment (spec v1.6 §4; only a v1.6 certificate, which needs them).
+//! that tenant, flow and environment (spec v1.6 §4; only a v1.6 certificate, which needs them), or as
+//! a v1.7 certificate when it names v1.7 (spec v1.7 §4.1).
 //! `python -m decision_cert verify` behaves the same.
 //!
 //! `decision-cert verify-bundle <bundle.json> --trust <log-trust.json>` and
@@ -48,10 +49,10 @@ enum Command {
         /// The tenant the certificate must be for (spec v1.5); its keys are the --keys file.
         #[arg(long)]
         tenant: Option<String>,
-        /// The flow a v1.6 certificate must be for (spec v1.6 §4); needs --tenant and --env.
+        /// The flow a v1.6 or v1.7 certificate must be for (spec v1.6 §4); needs --tenant and --env.
         #[arg(long, requires_all = ["tenant", "env"])]
         flow: Option<String>,
-        /// The environment a v1.6 certificate must be for (spec v1.6 §4); needs --tenant and --flow.
+        /// The environment a v1.6 or v1.7 certificate must be for (spec v1.6 §4); needs --tenant and --flow.
         #[arg(long, requires_all = ["tenant", "flow"])]
         env: Option<String>,
         /// The time to check expiry at, `YYYY-MM-DDTHH:MM:SSZ` (default: now).
@@ -234,6 +235,9 @@ fn run(
     let v = match &keys {
         Keys::Flat(k) => decision_cert::verify(&value, k),
         Keys::Tenant(t, k) => match scope {
+            Some((flow, env)) if value["spec"] == decision_cert::SPEC_V1_7 => {
+                decision_cert::verify_attempt(&value, t, k, flow, env)
+            }
             Some((flow, env)) => decision_cert::verify_sequential(&value, t, k, flow, env),
             None => decision_cert::verify_for_tenant(&value, t, k),
         },

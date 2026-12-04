@@ -165,6 +165,8 @@ jobs:
           cmp spec/decision-certificate.v1.3.schema.json python/src/decision_cert/issue/decision-certificate.v1.3.schema.json
           cmp spec/decision-certificate.v1.4.schema.json python/src/decision_cert/issue/decision-certificate.v1.4.schema.json
           cmp spec/decision-certificate.v1.5.schema.json python/src/decision_cert/issue/decision-certificate.v1.5.schema.json
+          cmp spec/decision-certificate.v1.6.schema.json python/src/decision_cert/issue/decision-certificate.v1.6.schema.json
+          cmp spec/decision-certificate.v1.7.schema.json python/src/decision_cert/issue/decision-certificate.v1.7.schema.json
       - name: cargo package --list and cargo publish --dry-run
         working-directory: rust
         run: |
@@ -187,6 +189,7 @@ jobs:
           unzip -l "$RUNNER_TEMP"/dist/*.whl | grep -q 'decision_cert/issue/decision-certificate.v1.3.schema.json'
           unzip -l "$RUNNER_TEMP"/dist/*.whl | grep -q 'decision_cert/issue/decision-certificate.v1.4.schema.json'
           unzip -l "$RUNNER_TEMP"/dist/*.whl | grep -q 'decision_cert/issue/decision-certificate.v1.5.schema.json'
+          unzip -l "$RUNNER_TEMP"/dist/*.whl | grep -q 'decision_cert/issue/decision-certificate.v1.7.schema.json'
       - name: the base install verifies without the issuer's dependencies
         run: |
           uv venv -q "$RUNNER_TEMP/base" --python 3.12
@@ -205,7 +208,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: sha256sum --strict -c FIXTURES.sha256
       - name: the manifest lists every v1 fixture file and nothing else
-        run: diff <(find . \( -path ./v1.1 -o -path ./v1.2 -o -path ./v1.3 -o -path ./v1.4 -o -path ./v1.5 -o -path ./v1.6 -o -path ./v1.6-counting -o -path ./inclusion-v1 \) -prune -o -name '*.json' -print | sed 's|^\./||' | LC_ALL=C sort) <(awk '{print $2}' FIXTURES.sha256 | LC_ALL=C sort)
+        run: diff <(find . \( -path ./v1.1 -o -path ./v1.2 -o -path ./v1.3 -o -path ./v1.4 -o -path ./v1.5 -o -path ./v1.6 -o -path ./v1.6-counting -o -path ./v1.7 -o -path ./v1.7-promotion -o -path ./inclusion-v1 \) -prune -o -name '*.json' -print | sed 's|^\./||' | LC_ALL=C sort) <(awk '{print $2}' FIXTURES.sha256 | LC_ALL=C sort)
       - name: the v1.1 set's manifest, the same way
         working-directory: fixtures/v1.1
         run: |
@@ -236,6 +239,16 @@ jobs:
         run: |
           sha256sum --strict -c FIXTURES.sha256
           diff <(find . -name '*.json' | sed 's|^\./||' | LC_ALL=C sort) <(awk '{print $2}' FIXTURES.sha256 | LC_ALL=C sort)
+      - name: the v1.7 set's manifest, the same way
+        working-directory: fixtures/v1.7
+        run: |
+          sha256sum --strict -c FIXTURES.sha256
+          diff <(find . -name '*.json' | sed 's|^\./||' | LC_ALL=C sort) <(awk '{print $2}' FIXTURES.sha256 | LC_ALL=C sort)
+      - name: the v1.7 promotion vectors' manifest, the same way
+        working-directory: fixtures/v1.7-promotion
+        run: |
+          sha256sum --strict -c PROMOTION.sha256
+          diff <(find . -name '*.json' | sed 's|^\./||' | LC_ALL=C sort) <(awk '{print $2}' PROMOTION.sha256 | LC_ALL=C sort)
       - name: the v1.6 counting vectors' manifest, the same way
         working-directory: fixtures/v1.6-counting
         run: |

@@ -797,7 +797,7 @@ pub(crate) fn check(c: &Certificate) -> Result<(), CertError> {
 
 /// A v1.6 date (spec v1.6 §2.7): the spec's timestamp form, without a leap second, whose arithmetic
 /// the spec leaves to no convention.
-fn v16_timestamp(s: &str) -> Result<time::UtcDateTime, CertError> {
+pub(crate) fn v16_timestamp(s: &str) -> Result<time::UtcDateTime, CertError> {
     if s.len() == 20 && s.as_bytes()[17..19] == *b"60" {
         return Err(CertError::Invalid(
             "a v1.6 date has no leap second (seconds 60) (spec v1.6 §2.7)".to_string(),

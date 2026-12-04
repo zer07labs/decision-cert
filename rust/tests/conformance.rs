@@ -9,14 +9,20 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use decision_cert::{
-    canonical, certificate_id, tenant_keys_from_json, timestamp, verify, verify_document,
-    verify_for_tenant, verify_sequential, verify_sequential_document, CertError, Verified,
+    canonical, certificate_id, tenant_keys_from_json, timestamp, verify, verify_attempt,
+    verify_attempt_document, verify_document, verify_for_tenant, verify_promotion,
+    verify_promotion_document, verify_sequential, verify_sequential_document, CertError, Verified,
+    SPEC_V1_7,
 };
 
-/// A fixture's verdict: for its expected tenant, flow and environment when it has them (v1.6), for its
+/// A fixture's verdict: for its expected tenant, flow and environment when it has them (v1.6, and
+/// v1.7 by `verify_attempt`), for its
 /// expected tenant when it has one (v1.5), else with `verify`.
 fn verdict(f: &serde_json::Value, cert: &serde_json::Value) -> Result<Verified, CertError> {
     match (f["tenant"].as_str(), f["flow"].as_str(), f["env"].as_str()) {
+        (Some(tenant), Some(flow), Some(env)) if cert["spec"] == SPEC_V1_7 => {
+            verify_attempt(cert, tenant, &tenant_keys_from_json(&f["keys"])?, flow, env)
+        }
         (Some(tenant), Some(flow), Some(env)) => {
             verify_sequential(cert, tenant, &tenant_keys_from_json(&f["keys"])?, flow, env)
         }
@@ -510,6 +516,135 @@ fn every_v1_5_schema_invalid_mutation_is_rejected() {
 #[test]
 fn every_v1_6_schema_invalid_mutation_is_rejected() {
     rejects_every_mutation("v1.6/mutations/schema_invalid.json");
+}
+
+#[test]
+fn every_v1_7_schema_invalid_mutation_is_rejected() {
+    rejects_every_mutation("v1.7/mutations/schema_invalid.json");
+}
+
+#[test]
+fn rust_and_python_agree_on_every_v1_7_fixture() {
+    let set = fixtures("v1.7", 57);
+    assert!(set
+        .iter()
+        .all(|(_, f)| f["flow"].is_string() && f["env"].is_string()));
+    for role in ["standalone", "challenger"] {
+        assert!(set.iter().any(|(_, f)| f["valid"] == true
+            && f["certificate"]["spec"] == SPEC_V1_7
+            && f["certificate"]["sequential"]["role"] == role));
+    }
+    agree_on(set);
+}
+
+/// `verify`, `verify_for_tenant` and `verify_sequential` refuse a v1.7 certificate; `verify_attempt`
+/// reads it, with its role and budget, and its document form agrees with it at the certificate's
+/// own times.
+#[test]
+fn only_verify_attempt_reads_a_v1_7_certificate() {
+    let want =
+        "a v1.7 certificate is verified with its expected tenant, flow and environment (verify_attempt)";
+    // and verify_attempt refuses every other spec
+    for (name, f) in fixtures("v1.6", 115)
+        .into_iter()
+        .filter(|(_, f)| f["valid"] == true)
+        .take(5)
+    {
+        let keys = tenant_keys_from_json(&f["keys"]).unwrap();
+        let e = verify_attempt(&f["certificate"], "acme-bank", &keys, "loan-intake", "live");
+        assert!(
+            e.unwrap_err()
+                .to_string()
+                .contains("verify_attempt verifies a decision-certificate.v1.7"),
+            "{name}"
+        );
+    }
+    for (name, f) in fixtures("v1.7", 57)
+        .into_iter()
+        .filter(|(_, f)| f["valid"] == true)
+    {
+        let cert = &f["certificate"];
+        let keys = tenant_keys_from_json(&f["keys"]).unwrap();
+        let tenant = f["tenant"].as_str().unwrap();
+        let (flow, env) = (f["flow"].as_str().unwrap(), f["env"].as_str().unwrap());
+        let e = verify_for_tenant(cert, tenant, &keys).unwrap_err();
+        assert!(e.to_string().contains(want), "{name}: {e}");
+        let e = verify_sequential(cert, tenant, &keys, flow, env).unwrap_err();
+        assert!(
+            e.to_string()
+                .contains("verify_sequential verifies a decision-certificate.v1.6"),
+            "{name}: {e}"
+        );
+        let v = verify_attempt(cert, tenant, &keys, flow, env).unwrap();
+        let role = v.attempt_role().unwrap();
+        assert_eq!(
+            role.role,
+            cert["sequential"]["role"].as_str().unwrap(),
+            "{name}"
+        );
+        assert_eq!(
+            role.challenger.is_some(),
+            role.role == "challenger",
+            "{name}"
+        );
+        assert_eq!(
+            v.cert.delta,
+            Some(f64::from(role.budget.debit_ppm) / 1e6),
+            "{name}"
+        );
+        for at in ["fitted_at", "expires_at"] {
+            let now = timestamp(cert[at].as_str().unwrap()).unwrap();
+            let d = verify_attempt_document(cert, tenant, &keys, flow, env, now);
+            assert_eq!(d.certificate_id.as_deref(), Some(v.id.as_str()), "{name}");
+            assert_eq!(
+                d.expiry.unwrap().expired,
+                at == "expires_at",
+                "{name} at {at}"
+            );
+            assert_eq!(d.verification.unwrap(), v, "{name}");
+        }
+    }
+}
+
+/// Every promotion vector of `fixtures/v1.7-promotion/` (spec v1.7 §4.2) gets its expected verdict
+/// from `verify_promotion`, and its document form agrees.
+#[test]
+fn every_v1_7_promotion_vector_gets_its_verdict() {
+    let set = fixtures("v1.7-promotion", 21);
+    assert!(set.iter().any(|(_, f)| f["valid"] == true));
+    assert!(set.iter().any(|(_, f)| f["valid"] == false));
+    for (name, f) in set {
+        let keys = tenant_keys_from_json(&f["keys"]).unwrap();
+        let (ch, cp) = (&f["challenger"], &f["champion"]);
+        let args = (
+            f["tenant"].as_str().unwrap(),
+            f["flow"].as_str().unwrap(),
+            f["env"].as_str().unwrap(),
+        );
+        let now = timestamp(f["now"].as_str().unwrap()).unwrap();
+        let got = verify_promotion(ch, cp, args.0, &keys, args.1, args.2, now);
+        let d = verify_promotion_document(ch, cp, args.0, &keys, args.1, args.2, now);
+        assert_eq!(
+            d.certificate_id.as_deref(),
+            Some(certificate_id(ch).unwrap().as_str()),
+            "{name}"
+        );
+        if f["valid"] == true {
+            let v = got.unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(v.attempt_role().unwrap().challenger.is_some(), "{name}");
+            assert!(!d.expiry.unwrap().expired, "{name}");
+            assert_eq!(d.verification.unwrap(), v, "{name}");
+        } else {
+            let e = got.expect_err(&name).to_string();
+            let want = f["error"].as_str().unwrap();
+            assert!(
+                e.contains(want),
+                "{name}: error {e:?} does not mention {want:?}"
+            );
+            assert_eq!(d.verification.unwrap_err().to_string(), e, "{name}");
+            assert!(d.expiry.is_none(), "{name}");
+        }
+    }
 }
 
 fn rejects_every_mutation(rel: &str) {

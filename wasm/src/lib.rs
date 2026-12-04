@@ -29,7 +29,8 @@ export type CertErrorName =
   | "WrongTenant"
   | "KeyMode"
   | "WrongFlow"
-  | "WrongEnv";
+  | "WrongEnv"
+  | "NotPromotable";
 
 /** The result of the form, tenant, key, key mode and signature checks. */
 export type Verification =
@@ -46,7 +47,8 @@ export interface Expiry {
   expired: boolean;
 }
 
-/** The separate results of `verifyDocument` and `verifySequentialDocument`; read each, they are never folded into one. */
+/** The separate results of `verifyDocument`, `verifySequentialDocument`, `verifyAttemptDocument` and
+ * `verifyPromotionDocument` (the challenger's id and expiry); read each, they are never folded into one. */
 export interface DocumentVerdict {
   /** The id recomputed from the document (`sha256:<hex>` of its JCS bytes), whatever the verdict. */
   certificate_id: string | null;
@@ -89,6 +91,7 @@ fn cert_error_name(e: &CertError) -> &'static str {
         CertError::KeyMode(_) => "KeyMode",
         CertError::WrongFlow(_) => "WrongFlow",
         CertError::WrongEnv(_) => "WrongEnv",
+        CertError::NotPromotable(_) => "NotPromotable",
     }
 }
 
@@ -175,6 +178,65 @@ pub fn verify_sequential_document(
 ) -> Result<JsValue, JsValue> {
     document(certificate, keys, now, |doc, keys, now| {
         decision_cert::verify_sequential_document(doc, tenant, keys, flow, env, now)
+    })
+}
+
+/// Verify a `decision-certificate.v1.7` for the expected tenant, flow and environment, exactly as
+/// the crate's `verify_attempt`, check its expiry at `now`, and recompute its id.
+///
+/// The arguments are `verifySequentialDocument`'s; any spec but v1.7 is refused. A challenger's
+/// certificate takes force only by promotion (`verifyPromotionDocument`). Throws only when `keys` or
+/// `now` cannot be read.
+#[wasm_bindgen(js_name = verifyAttemptDocument, unchecked_return_type = "DocumentVerdict")]
+pub fn verify_attempt_document(
+    certificate: &str,
+    tenant: &str,
+    keys: &str,
+    flow: &str,
+    env: &str,
+    now: &str,
+) -> Result<JsValue, JsValue> {
+    document(certificate, keys, now, |doc, keys, now| {
+        decision_cert::verify_attempt_document(doc, tenant, keys, flow, env, now)
+    })
+}
+
+/// Verify that a v1.7 challenger may replace its champion (v1.6 or v1.7), exactly as the crate's
+/// `verify_promotion` at `now`, and give the challenger's expiry and recomputed id.
+///
+/// `challenger` and `champion`: the two certificates' JSON text; the other arguments are
+/// `verifyAttemptDocument`'s. A refusal other than the challenger's own is `NotPromotable`, a
+/// champion that is not JSON among them. Throws only when `keys` or `now` cannot be read.
+#[wasm_bindgen(
+    js_name = verifyPromotionDocument,
+    unchecked_return_type = "DocumentVerdict"
+)]
+pub fn verify_promotion_document(
+    challenger: &str,
+    champion: &str,
+    tenant: &str,
+    keys: &str,
+    flow: &str,
+    env: &str,
+    now: &str,
+) -> Result<JsValue, JsValue> {
+    let champion = read_certificate(champion);
+    document(challenger, keys, now, |doc, keys, now| match &champion {
+        Ok(c) => decision_cert::verify_promotion_document(doc, c, tenant, keys, flow, env, now),
+        // the challenger is checked first, as the crate does; then the champion that is not JSON
+        Err(e) => {
+            let d = decision_cert::verify_attempt_document(doc, tenant, keys, flow, env, now);
+            match d.verification {
+                Err(_) => d,
+                Ok(_) => decision_cert::DocumentVerdict {
+                    certificate_id: d.certificate_id,
+                    verification: Err(CertError::NotPromotable(format!(
+                        "the champion does not verify: {e}"
+                    ))),
+                    expiry: None,
+                },
+            }
+        }
     })
 }
 

@@ -1,11 +1,13 @@
 """The same fixture loop as rust/tests/conformance.rs: agree with the Rust crate on the canonical
-bytes, the certificate id and the verdict of every fixture (v1 to v1.6), and reject every schema mutation. A
+bytes, the certificate id and the verdict of every fixture (v1 to v1.7), and reject every schema mutation. A
 v1.5 file carries the expected `tenant` and moded `keys`, and is verified with `verify_for_tenant`; a v1.6 file
-also carries the expected `flow` and `env`, and is verified with `verify_sequential`."""
+also carries the expected `flow` and `env`, and is verified with `verify_sequential` (`verify_attempt` when the
+certificate names v1.7). The promotion vectors of v1.7-promotion get their verdicts from `verify_promotion`."""
 
 from __future__ import annotations
 
 import base64
+import re
 from pathlib import Path
 from typing import Any
 
@@ -22,15 +24,18 @@ SETS = {
     "v1.4": 70,
     "v1.5": 100,
     "v1.6": 115,
+    "v1.7": 57,
 }  # each fixture set, and how many fixtures it has at least
 
 
 def verdict(f: Any, cert: Any) -> dc.Verified:
     """A fixture's verdict: for its expected tenant, flow and environment when it has them (v1.6), for its expected
-    tenant when it has one (v1.5), else with `verify`."""
+    tenant when it has one (v1.5), else with `verify`; v1.7 by `verify_attempt`."""
     if "flow" in f:
         keys = dc.tenant_keys_from_json(f["keys"])
-        return dc.verify_sequential(cert, f["tenant"], keys, f["flow"], f["env"])
+        attempt = isinstance(cert, dict) and cert.get("spec") == dc.SPEC_V1_7
+        check = dc.verify_attempt if attempt else dc.verify_sequential
+        return check(cert, f["tenant"], keys, f["flow"], f["env"])
     if "tenant" in f:
         return dc.verify_for_tenant(cert, f["tenant"], dc.tenant_keys_from_json(f["keys"]))
     return dc.verify(cert, f["keys"])
@@ -75,7 +80,48 @@ def test_every_schema_invalid_mutation_is_rejected(name: str) -> None:
         except dc.CertError:
             pass
     assert not accepted, f"accepted: {accepted}"
-    assert len(f["cases"]) > 200
+    assert len(f["cases"]) > (100 if name == "v1.7" else 200)
+
+
+def promotions() -> list[tuple[str, Any]]:
+    found = sorted(
+        (p.stem, dc.loads(p.read_text(encoding="utf-8"))) for p in (FIXTURES / "v1.7-promotion").glob("*.json")
+    )
+    assert len(found) >= 21
+    return found
+
+
+@pytest.mark.parametrize(("name", "f"), promotions(), ids=lambda x: x if isinstance(x, str) else "")
+def test_every_v1_7_promotion_vector_gets_its_verdict(name: str, f: Any) -> None:
+    keys = dc.tenant_keys_from_json(f["keys"])
+    now = dc.timestamp(f["now"])
+    args = (f["challenger"], f["champion"], f["tenant"], keys, f["flow"], f["env"], now)
+    if f["valid"]:
+        v = dc.verify_promotion(*args)
+        assert v.id == dc.certificate_id(f["challenger"]), name
+        role = v.attempt_role()
+        assert role is not None and role["challenger"] is not None, name
+    else:
+        with pytest.raises(dc.CertError) as e:
+            dc.verify_promotion(*args)
+        assert f["error"] in str(e.value), f"{name}: error {e.value!s} does not mention {f['error']!r}"
+
+
+def test_only_verify_attempt_reads_a_v1_7_certificate() -> None:
+    want = "a v1.7 certificate is verified with its expected tenant, flow and environment (verify_attempt)"
+    f = dc.loads((FIXTURES / "v1.7" / "valid_challenger_model_release.json").read_text(encoding="utf-8"))
+    keys = dc.tenant_keys_from_json(f["keys"])
+    with pytest.raises(dc.Invalid, match=re.escape(want)):
+        dc.verify_for_tenant(f["certificate"], f["tenant"], keys)
+    with pytest.raises(dc.Invalid, match=r"verify_sequential verifies a decision-certificate\.v1\.6"):
+        dc.verify_sequential(f["certificate"], f["tenant"], keys, f["flow"], f["env"])
+    role = dc.verify_attempt(f["certificate"], f["tenant"], keys, f["flow"], f["env"]).attempt_role()
+    assert role is not None and role["role"] == "challenger" and role["budget"]["debit_ppm"] == 20000
+    v16 = dc.loads((FIXTURES / "v1.6" / "valid_basic.json").read_text(encoding="utf-8"))
+    with pytest.raises(dc.Invalid, match=r"verify_attempt verifies a decision-certificate\.v1\.7"):
+        dc.verify_attempt(
+            v16["certificate"], v16["tenant"], dc.tenant_keys_from_json(v16["keys"]), "loan-intake", "live"
+        )
 
 
 def test_costs_are_read_from_v1_4_cost_certificates_only() -> None:
