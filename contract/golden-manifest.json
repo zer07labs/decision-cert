@@ -53,6 +53,24 @@
           "fixtures/v1.6-counting/explore_draws.json"
         ]
       }
+    },
+    {
+      "name": "decision_cert_v17_fixtures",
+      "sha256": "6673975213d0a0342e3c8fbecf8360ce1ff21b536b2da083756d8f51c4fd7ce8",
+      "copies": {
+        "decision-cert": [
+          "fixtures/v1.7/FIXTURES.sha256"
+        ]
+      }
+    },
+    {
+      "name": "decision_cert_v17_promotion",
+      "sha256": "a48d5251d0be58925a001d3d82912069262c9527f00c2a97405444e222f49287",
+      "copies": {
+        "decision-cert": [
+          "fixtures/v1.7-promotion/PROMOTION.sha256"
+        ]
+      }
     }
   ]
 }
