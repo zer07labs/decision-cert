@@ -1,6 +1,6 @@
 # decision-cert
 
-The open `decision-certificate.v1`, `v1.1`, `v1.2`, `v1.3`, `v1.4`, `v1.5` and `v1.6` specs (frozen), the transparency-log
+The open `decision-certificate.v1`, `v1.1`, `v1.2`, `v1.3`, `v1.4`, `v1.5`, `v1.6` and `v1.7` specs (frozen), the transparency-log
 sidecar spec `decision-cert-inclusion.v1`, the Rust verifier crate (`rust/`), the Python verifier
 (`python/`), and the conformance fixtures. See [`README.md`](README.md).
 
@@ -11,7 +11,7 @@ PyPI and npm, all `decision-cert`) or a git revision. It holds no data and never
 
 - **Certificates describe a measured process, never guarantee an outcome.** No names, docs or
   messages that promise an outcome; the CI `wording` job enforces this on the public docs.
-- **`spec/decision-certificate.v1.md` to `v1.6.md` are frozen**, with their fixture sets (v1.6 also with `fixtures/v1.6-counting/`).
+- **`spec/decision-certificate.v1.md` to `v1.7.md` are frozen**, with their fixture sets (v1.6 also with `fixtures/v1.6-counting/`, v1.7 with `fixtures/v1.7-promotion/`).
   A frozen spec's fields and their meaning never change; additions go in a new `spec` value.
   Corrections and clarifications go in `spec/ERRATA.md` as dated entries, never edits of the
   frozen text. `spec/decision-cert-inclusion.v1.md`, its schema and `fixtures/inclusion-v1/` are
@@ -19,7 +19,7 @@ PyPI and npm, all `decision-cert`) or a git revision. It holds no data and never
 - **Fixtures are never hand-edited.** The positive fixtures and `mutations/` come from the
   reference issuer via `python/tools/gen_positive_fixtures.py` (byte-identical, `--check` in CI); the negatives come from
   `python/tools/gen_negative_fixtures.py`. Any change updates `fixtures/FIXTURES.sha256` and every
-  vendored copy in the same change. `fixtures/v1.1/` to `fixtures/v1.6/` have their own manifests, written by the positive
+  vendored copy in the same change. `fixtures/v1.1/` to `fixtures/v1.7/` and `fixtures/v1.7-promotion/` have their own manifests, written by the positive
   generator.
 - **The Rust crate is the oracle.** Never argue a verdict; run the crate. The Python verifier must
   agree with it on every fixture and in the differential test.

@@ -37,11 +37,13 @@
 //! ([`inclusion::verify_consistency`]), and the consumer's policy for a certificate without a bundle
 //! ([`inclusion::apply_policy`]).
 
+pub mod challenger;
 pub mod inclusion;
 mod map;
 mod monitor;
 pub mod sequential;
 
+pub use challenger::AttemptRole;
 pub use map::{confidence, probabilities, MAP_KINDS};
 pub use monitor::{bin_of, chi2_sf, shift_score, ShiftScore};
 pub use sequential::{explore_bucket, salt_commitment, tail_trips, Sequential};
@@ -74,15 +76,20 @@ pub const SPEC_V1_5: &str = "decision-certificate.v1.5";
 /// The `spec` of a v1.6 certificate: v1.5's fields, with fixed values for the calibration split, and
 /// the `sequential` block; method `confidence_sequence`, risk `automated_error`.
 pub const SPEC_V1_6: &str = "decision-certificate.v1.6";
+/// The `spec` of a v1.7 certificate: v1.6, plus the attempt's role (standalone or challenger, with
+/// the champion it runs beside) and its delta budget, in `sequential`.
+pub const SPEC_V1_7: &str = "decision-certificate.v1.7";
 /// Every `spec` this verifier accepts. v1 and v1.1 have the same fields; v1.2 adds some, v1.3 more,
 /// v1.4 more again, v1.5 more again.
-pub const SPECS: [&str; 7] = [
-    SPEC, SPEC_V1_1, SPEC_V1_2, SPEC_V1_3, SPEC_V1_4, SPEC_V1_5, SPEC_V1_6,
+pub const SPECS: [&str; 8] = [
+    SPEC, SPEC_V1_1, SPEC_V1_2, SPEC_V1_3, SPEC_V1_4, SPEC_V1_5, SPEC_V1_6, SPEC_V1_7,
 ];
 /// The context string a v1.5 signature's bytes start with (spec v1.5 §3).
 pub const CONTEXT_V1_5: &str = "decision-cert/certificate.v1.5";
 /// The context string a v1.6 signature's bytes start with (spec v1.6 §3).
 pub const CONTEXT_V1_6: &str = "decision-cert/certificate.v1.6";
+/// The context string a v1.7 signature's bytes start with (spec v1.7 §3).
+pub const CONTEXT_V1_7: &str = "decision-cert/certificate.v1.7";
 /// The longest `tenant` (spec v1.5 §2).
 pub const MAX_TENANT: usize = 128;
 /// Most bins a `confidence_bins` may define.
@@ -113,6 +120,9 @@ pub enum CertError {
     /// v1.6 check 6: the certificate's `sequential.env` is not the environment the verifier expects.
     #[error("certificate is for environment {0}, not the expected environment")]
     WrongEnv(String),
+    /// v1.7 §4.2: the pair of certificates does not allow the promotion, with the reason.
+    #[error("challenger is not promotable: {0}")]
+    NotPromotable(String),
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -323,6 +333,10 @@ pub struct Certificate {
     /// results.
     #[serde(default, deserialize_with = "present")]
     pub sequential: Option<Sequential>,
+    /// v1.7 only (None before v1.7): the role, challenger and budget fields of `sequential`, read
+    /// apart from the v1.6 block (spec v1.7 §2.2 to §2.4).
+    #[serde(skip)]
+    pub attempt_role: Option<AttemptRole>,
 }
 
 /// A field that may be absent (with `default`, as None) but, when present, is read as `T`: so a
@@ -423,6 +437,12 @@ impl Verified {
         self.cert.sequential.as_ref()
     }
 
+    /// A v1.7 certificate's role, the champion a challenger runs beside, and its delta budget; None
+    /// before v1.7.
+    pub fn attempt_role(&self) -> Option<&AttemptRole> {
+        self.cert.attempt_role.as_ref()
+    }
+
     /// A v1.5 certificate's tenant (equal to the expected tenant it was verified with); None before
     /// v1.5.
     pub fn tenant(&self) -> Option<&str> {
@@ -445,7 +465,8 @@ impl Verified {
             || self.cert.spec == SPEC_V1_3
             || self.cert.spec == SPEC_V1_4
             || self.cert.spec == SPEC_V1_5
-            || self.cert.spec == SPEC_V1_6;
+            || self.cert.spec == SPEC_V1_6
+            || self.cert.spec == SPEC_V1_7;
         (defined && scores.len() == self.cert.options.len())
             .then(|| probabilities(&self.cert.calibration_map, scores))
             .flatten()
@@ -497,6 +518,9 @@ pub fn verify(
     }
     if cert.spec == SPEC_V1_6 {
         return Err(CertError::Invalid(V1_6_ONLY_SEQUENTIAL.into()));
+    }
+    if cert.spec == SPEC_V1_7 {
+        return Err(CertError::Invalid(V1_7_ONLY_ATTEMPT.into()));
     }
     let raw = keys
         .get(&cert.signer_key_id)
@@ -589,6 +613,9 @@ pub fn verify_for_tenant(
     if cert.spec == SPEC_V1_6 {
         return Err(CertError::Invalid(V1_6_ONLY_SEQUENTIAL.into()));
     }
+    if cert.spec == SPEC_V1_7 {
+        return Err(CertError::Invalid(V1_7_ONLY_ATTEMPT.into()));
+    }
     let kid = &cert.signer_key_id;
     if cert.spec != SPEC_V1_5 {
         let entry = keys
@@ -607,6 +634,10 @@ pub fn verify_for_tenant(
 /// Why [`verify`] and [`verify_for_tenant`] refuse a v1.6 certificate.
 const V1_6_ONLY_SEQUENTIAL: &str =
     "a v1.6 certificate is verified with its expected tenant, flow and environment (verify_sequential)";
+
+/// Why [`verify`], [`verify_for_tenant`] and [`verify_sequential`] refuse a v1.7 certificate.
+const V1_7_ONLY_ATTEMPT: &str =
+    "a v1.7 certificate is verified with its expected tenant, flow and environment (verify_attempt)";
 
 /// The expected tenant's form (spec v1.5 §4).
 fn expect_tenant(tenant: &str) -> Result<(), CertError> {
@@ -665,7 +696,186 @@ pub fn verify_sequential(
     Ok(verified)
 }
 
-/// v1.5's checks 1 to 4 for a certificate that binds its tenant (v1.5 or v1.6), with the signed
+/// Verify `v`, a `decision-certificate.v1.7`, for the expected `tenant`, `flow` and `env` (spec
+/// v1.7 §4.1), and read it.
+///
+/// As [`verify_sequential`] does for v1.6: the schema, every v1.6 check and v1.7's (spec v1.7 §2.5:
+/// the role, the champion a challenger cites, the delta budget); v1.5's checks 1 to 4 with the v1.7
+/// signed bytes, `"decision-cert/certificate.v1.7" 0x0A tenant 0x0A SHA-256(JCS(body))`; then the
+/// flow ([`CertError::WrongFlow`]) and the environment ([`CertError::WrongEnv`]). Any other spec
+/// is refused. A challenger's certificate takes force only by promotion: see [`verify_promotion`].
+pub fn verify_attempt(
+    v: &serde_json::Value,
+    tenant: &str,
+    keys: &TenantKeys,
+    flow: &str,
+    env: &str,
+) -> Result<Verified, CertError> {
+    expect_tenant(tenant)?;
+    if !tenant_ok(flow) || !tenant_ok(env) {
+        return Err(CertError::Invalid(format!(
+            "the expected flow and environment must be 1 to {MAX_TENANT} characters of A-Z a-z 0-9 . _ : -"
+        )));
+    }
+    let (obj, cert) = read(v)?;
+    if cert.spec != SPEC_V1_7 {
+        return Err(CertError::Invalid(format!(
+            "verify_attempt verifies a {SPEC_V1_7} certificate, not {}",
+            cert.spec
+        )));
+    }
+    let verified = tenant_bound(obj, cert, tenant, keys, CONTEXT_V1_7)?;
+    // check() has made `sequential` present
+    let (own_flow, own_env) = verified
+        .cert
+        .sequential
+        .as_ref()
+        .map(|s| (s.flow.clone(), s.env.clone()))
+        .unwrap_or_default();
+    if own_flow != flow {
+        return Err(CertError::WrongFlow(own_flow));
+    }
+    if own_env != env {
+        return Err(CertError::WrongEnv(own_env));
+    }
+    Ok(verified)
+}
+
+/// Verify that `challenger` may replace `champion` as the certificate a domain automates under
+/// (spec v1.7 §4.2), for the expected `tenant`, `flow` and `env` at the caller's `now`, and read
+/// the challenger.
+///
+/// The challenger verifies ([`verify_attempt`]) and is a challenger; the champion verifies
+/// ([`verify_sequential`] for v1.6, [`verify_attempt`] for v1.7) for the same tenant, flow and
+/// environment; the champion's id and values are the ones the challenger cites; the two share
+/// `domain`, `decision` and `options`; the champion was issued before the challenger was
+/// pre-registered; `changes` lists exactly the changes that differ, a renewal keeps the champion's
+/// `config_digest`; `alpha` is not raised; and `now` is before both certificates' `expires_at`.
+/// The challenger's own failure is returned as it is; every other refusal is
+/// [`CertError::NotPromotable`]. Whether the champion is the certificate in force in the revision
+/// the promotion replaces is the caller's to check.
+#[allow(clippy::too_many_arguments)]
+pub fn verify_promotion(
+    challenger: &serde_json::Value,
+    champion: &serde_json::Value,
+    tenant: &str,
+    keys: &TenantKeys,
+    flow: &str,
+    env: &str,
+    now: UtcDateTime,
+) -> Result<Verified, CertError> {
+    let no = |m: String| Err(CertError::NotPromotable(m));
+    let ch = verify_attempt(challenger, tenant, keys, flow, env)?;
+    let Some(cited) = ch
+        .attempt_role()
+        .and_then(|r| r.challenger.as_ref())
+        .cloned()
+    else {
+        return no("the certificate is a standalone attempt, not a challenger".into());
+    };
+    let champion_spec = champion.get("spec").and_then(|s| s.as_str());
+    let verified = match champion_spec {
+        Some(SPEC_V1_6) => verify_sequential(champion, tenant, keys, flow, env),
+        Some(SPEC_V1_7) => verify_attempt(champion, tenant, keys, flow, env),
+        _ => Err(CertError::Invalid(
+            "the champion's spec is not decision-certificate.v1.6 or decision-certificate.v1.7"
+                .into(),
+        )),
+    };
+    let cv = match verified {
+        Ok(x) => x,
+        Err(e) => return no(format!("the champion does not verify: {e}")),
+    };
+    let (a, b) = (&ch.cert, &cv.cert);
+    let (Some(sa), Some(sb)) = (&a.sequential, &b.sequential) else {
+        return no("a sequential certificate needs sequential".into());
+    };
+    let cp = &cited.champion;
+    let experiment = sb
+        .preregistration
+        .exploration
+        .as_ref()
+        .map(|e| &e.experiment_id);
+    let own = [
+        (
+            "certificate_id",
+            certificate_id(champion)? == cp.certificate_id,
+        ),
+        ("spec", b.spec == cp.spec),
+        ("attempt", sb.attempt == cp.attempt),
+        (
+            "preregistration_digest",
+            sb.preregistration.digest == cp.preregistration_digest,
+        ),
+        ("experiment_id", experiment == cp.experiment_id.as_ref()),
+        ("model_id", b.model_id == cp.model_id),
+        ("manifest_hash", b.manifest_hash == cp.manifest_hash),
+        ("expires_at", b.expires_at == cp.expires_at),
+    ];
+    if let Some((field, _)) = own.iter().find(|(_, same)| !same) {
+        return no(format!(
+            "the champion is not the certificate the challenger cites: its {field} differs"
+        ));
+    }
+    if a.domain != b.domain || a.decision != b.decision || a.options != b.options {
+        return no("the champion and the challenger differ in domain, decision or options".into());
+    }
+    if timestamp(&b.fitted_at)? > timestamp(&sa.preregistration.sealed_at)? {
+        return no(
+            "the challenger was pre-registered before its champion was issued (fitted_at)".into(),
+        );
+    }
+    for (name, differs) in challenger::differences((a, challenger), (b, champion))? {
+        if differs != cited.changes.iter().any(|x| x == name) {
+            return no(format!(
+                "changes must list {name} exactly when the two certificates differ in it"
+            ));
+        }
+    }
+    let same_config = sa.preregistration.config_digest == sb.preregistration.config_digest;
+    if cited.changes.is_empty() && !same_config {
+        return no("a renewal (no changes) pre-registers its champion's config_digest".into());
+    }
+    if cited.changes.iter().any(|x| x == "configuration") && same_config {
+        return no("changes lists configuration, but the config_digest is the champion's".into());
+    }
+    if a.alpha > b.alpha {
+        return no("a promotion never raises alpha".into());
+    }
+    // check 8: one account, and the champion's READY in the challenger's spent (spec v1.7 §1.5)
+    let (Some(ab), bb) = (
+        ch.attempt_role().map(|r| &r.budget),
+        b.attempt_role.as_ref().map(|r| &r.budget),
+    ) else {
+        return no("the certificate is a standalone attempt, not a challenger".into());
+    };
+    if bb.is_some_and(|bb| ab.window_days != bb.window_days || ab.total_ppm != bb.total_ppm) {
+        return no("the challenger's window_days and total_ppm differ from its champion's: one account (spec v1.7 §1.5)".into());
+    }
+    let (sealed_a, sealed_b) = (
+        sequential::v16_timestamp(&sa.preregistration.sealed_at)?,
+        sequential::v16_timestamp(&sb.preregistration.sealed_at)?,
+    );
+    let from = sealed_a.checked_sub(time::Duration::days(i64::from(ab.window_days)));
+    if from.is_none_or(|f| f < sealed_b) && sealed_b <= sealed_a {
+        let debit = match bb {
+            Some(bb) => bb.debit_ppm,
+            None => challenger::debit_ppm(b.delta.unwrap_or(0.0)),
+        };
+        if ab.spent_ppm < debit {
+            return no("the challenger's spent_ppm omits its champion's debit, sealed in its window (spec v1.7 §1.5)".into());
+        }
+    }
+    if now >= cv.expires_at {
+        return no("the champion has expired".into());
+    }
+    if now >= ch.expires_at {
+        return no("the challenger has expired".into());
+    }
+    Ok(ch)
+}
+
+/// v1.5's checks 1 to 4 for a certificate that binds its tenant (v1.5 to v1.7), with the signed
 /// bytes' context string.
 fn tenant_bound(
     obj: &serde_json::Map<String, serde_json::Value>,
@@ -698,8 +908,8 @@ fn tenant_bound(
     }
     let mut msg = format!("{context}\n{tenant}\n").into_bytes();
     let body = bare_body(obj)?;
-    if context == CONTEXT_V1_6 {
-        // v1.6 signs the body's SHA-256, a fixed-size message (spec v1.6 §3)
+    if context == CONTEXT_V1_6 || context == CONTEXT_V1_7 {
+        // v1.6 and v1.7 sign the body's SHA-256, a fixed-size message (spec v1.6 §3, v1.7 §3)
         msg.extend(Sha256::digest(&body));
     } else {
         msg.extend(body);
@@ -760,6 +970,34 @@ pub fn verify_sequential_document(
     document_verdict(v, verify_sequential(v, tenant, keys, flow, env), now)
 }
 
+/// [`verify_document`] for a v1.7 certificate: [`verify_attempt`] with the expected `flow` and
+/// `env`, the expiry at the caller's `now`, and the recomputed id, as separate results.
+pub fn verify_attempt_document(
+    v: &serde_json::Value,
+    tenant: &str,
+    keys: &TenantKeys,
+    flow: &str,
+    env: &str,
+    now: UtcDateTime,
+) -> DocumentVerdict {
+    document_verdict(v, verify_attempt(v, tenant, keys, flow, env), now)
+}
+
+/// [`verify_promotion`] as separate results: the promotion's verdict, the challenger's expiry at
+/// `now` and the challenger's recomputed id.
+pub fn verify_promotion_document(
+    challenger: &serde_json::Value,
+    champion: &serde_json::Value,
+    tenant: &str,
+    keys: &TenantKeys,
+    flow: &str,
+    env: &str,
+    now: UtcDateTime,
+) -> DocumentVerdict {
+    let verdict = verify_promotion(challenger, champion, tenant, keys, flow, env, now);
+    document_verdict(challenger, verdict, now)
+}
+
 fn document_verdict(
     v: &serde_json::Value,
     verification: Result<Verified, CertError>,
@@ -784,8 +1022,26 @@ fn read(
     let obj = v
         .as_object()
         .ok_or_else(|| CertError::Invalid("not a JSON object".into()))?;
-    let cert: Certificate =
-        serde_json::from_value(v.clone()).map_err(|e| CertError::Invalid(e.to_string()))?;
+    let invalid = |e: serde_json::Error| CertError::Invalid(e.to_string());
+    // A v1.7 certificate's role, challenger and budget are read apart from the v1.6 block, so a
+    // v1.6 certificate is read, and refused, exactly as before (spec v1.7 §2.5).
+    let mut body = v.clone();
+    let mut role = None;
+    if obj.get("spec").and_then(|s| s.as_str()) == Some(SPEC_V1_7) {
+        if let Some(seq) = body.get_mut("sequential").and_then(|s| s.as_object_mut()) {
+            let mut own = serde_json::Map::new();
+            for k in challenger::FIELDS {
+                if let Some(x) = seq.remove(k) {
+                    own.insert(k.to_string(), x);
+                }
+            }
+            role = Some(serde_json::Value::Object(own));
+        }
+    }
+    let mut cert: Certificate = serde_json::from_value(body).map_err(invalid)?;
+    if let Some(r) = role {
+        cert.attempt_role = Some(serde_json::from_value(r).map_err(invalid)?);
+    }
     check(&cert)?;
     Ok((obj, cert))
 }
@@ -857,7 +1113,7 @@ fn check(c: &Certificate) -> Result<(), CertError> {
     let open = |x: f64| x > 0.0 && x < 1.0;
     let threshold = |x: f64| (0.0..=ABSTAIN_ALL).contains(&x);
     if !SPECS.contains(&c.spec.as_str()) {
-        return bad("spec is not decision-certificate.v1, decision-certificate.v1.1, decision-certificate.v1.2, decision-certificate.v1.3, decision-certificate.v1.4, decision-certificate.v1.5 or decision-certificate.v1.6");
+        return bad("spec is not decision-certificate.v1, decision-certificate.v1.1, decision-certificate.v1.2, decision-certificate.v1.3, decision-certificate.v1.4, decision-certificate.v1.5, decision-certificate.v1.6 or decision-certificate.v1.7");
     }
     fields_for_spec(c)?;
     let mut seen = std::collections::BTreeSet::new();
@@ -876,7 +1132,9 @@ fn check(c: &Certificate) -> Result<(), CertError> {
     {
         return bad("domain, decision, calibration_map.kind and issuer must be non-empty");
     }
-    let v16 = c.spec == SPEC_V1_6;
+    // a v1.7 certificate is a v1.6 one with three more fields (spec v1.7 §2.1)
+    let v17 = c.spec == SPEC_V1_7;
+    let v16 = c.spec == SPEC_V1_6 || v17;
     let v15 = c.spec == SPEC_V1_5 || v16;
     let v14 = c.spec == SPEC_V1_4 || v15;
     match (c.method.as_str(), c.risk.as_str(), c.delta, c.ucb) {
@@ -970,6 +1228,9 @@ fn check(c: &Certificate) -> Result<(), CertError> {
     if v16 {
         sequential::check(c)?;
     }
+    if v17 {
+        challenger::check(c)?;
+    }
     Ok(())
 }
 
@@ -978,7 +1239,7 @@ fn check(c: &Certificate) -> Result<(), CertError> {
 /// fields belong to another spec is refused as a spec it is not, so a v1.1-shaped certificate naming
 /// v1.2, or a v1.2-shaped one naming v1.3, is still refused as an unknown spec.
 fn fields_for_spec(c: &Certificate) -> Result<(), CertError> {
-    let v16 = c.spec == SPEC_V1_6;
+    let v16 = c.spec == SPEC_V1_6 || c.spec == SPEC_V1_7;
     let v15 = c.spec == SPEC_V1_5 || v16;
     let v14 = c.spec == SPEC_V1_4 || v15;
     let v13 = c.spec == SPEC_V1_3 || v14;

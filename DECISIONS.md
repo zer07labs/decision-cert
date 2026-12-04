@@ -3,6 +3,63 @@
 Format decisions with their reasons. The frozen specs and [`spec/ERRATA.md`](spec/ERRATA.md) are normative; this file
 records why a choice was made, so a later reader does not reopen it without the reason in hand.
 
+## decision-certificate.v1.7 (frozen 2026-12-04)
+
+Design of record: the decision lifecycle design, challenger attempts and release trains (one challenger split per
+certified domain; only a sealed attempt promotes; a delta account of 0.1 per rolling year and 0.02 per READY, with no
+refunds). A one-way door: merged on green CI and one independent format review, its blocking findings fixed (owner,
+2026-12-04).
+
+- **V17-1. v1.6 plus three fields in `sequential`.** `role`, `challenger` and `budget` are required. The v1.6 checks
+  apply unchanged; v1.7 adds its own after them. No field was reserved in v1.6 for this, so a new `spec` value carries
+  it. *Why:* a frozen spec's fields never change; one block keeps the v1.6 reader and its messages as they are.
+- **V17-2. Read apart from the v1.6 block.** The verifiers remove the three fields before reading `sequential` as
+  v1.6, and read them as their own structure. *Why:* a v1.6 certificate then reads, and is refused, byte for byte as
+  before, and a v1.6 certificate carrying them is still `unknown field`.
+- **V17-3. Its own context string.** The signed message is v1.6's with `decision-cert/certificate.v1.7`. *Why:* a v1.7
+  signature never verifies as v1.6, or the reverse, so a v1.7 body cannot be passed off under a v1.6 reader.
+- **V17-4. `verify_attempt` only.** `verify`, `verify_for_tenant` and `verify_sequential` refuse a v1.7 certificate.
+  *Why:* the precedent of V16 (a v1.6 certificate needs the flow and environment); a consumer that only upgrades the
+  crate cannot read a challenger's certificate as if it were in force.
+- **V17-5. A challenger cites its champion by id and values.** `certificate_id`, `spec`, `attempt`,
+  `preregistration_digest`, `experiment_id`, `model_id`, `manifest_hash` and `expires_at`. *Why:* the certificate
+  alone can then be checked for the rules that need no champion (dates, distinct attempt and slice, the release
+  change), and `verify_promotion` checks the rest against the champion's own certificate.
+- **V17-6. A closed vocabulary of changes.** Nine names, sorted and distinct; an empty list is a renewal, which
+  pre-registers the champion's `config_digest`. `configuration` stands for what the certificate cannot compare (the
+  frozen configuration behind the digest). *Why:* a release train states what moved; promotion checks each named
+  change against the two certificates, so an unlisted change cannot ride along.
+- **V17-7. A challenger's records are its own slice.** Under `exploration` the challenger has its own experiment and
+  draw; on a unit it selects no other split applies and the champion never automates it. Under `ground_truth` a shadow
+  score counts only when bound and received before any outcome. *Why:* outside the slice the decisions carry the
+  champion's scores, and a score seen after the outcome is not a prediction. No new counting vectors: v1.6's rules
+  cover the counts, as spec §7 states.
+- **V17-8. The budget in parts per million.** Integers `window_days`, `total_ppm`, `spent_ppm`, `debit_ppm`; `delta` is
+  exactly `debit_ppm` ÷ 10⁶ as binary64, and `spent_ppm` + `debit_ppm` ≤ `total_ppm`. *Why:* integer sums are exact in
+  every implementation; one division gives the same binary64 everywhere. The statement across attempts is a union
+  bound that rests on the control plane's account, which no verifier can see (spec §5).
+- **V17-9. A per-READY limit is policy.** The format allows a debit up to 999999 ppm; a control plane may refuse a
+  READY above its own limit (0.02 in this lifecycle). Every fixture seals 0.02. *Why:* the limit may change without a
+  new spec; fixtures at the live limit are what a lifecycle consumer meets.
+- **V17-10. Promotion is checked against both certificates.** `verify_promotion` checks the challenger, the champion
+  (v1.6 or v1.7) for the same tenant, flow and environment, the citation, the shared domain, decision and options,
+  the champion issued before the challenger was pre-registered, the declared changes, `alpha` never raised, and `now`
+  before both expiries. A refusal is `NotPromotable` with its reason; the challenger's own failure is returned as it
+  is. *Why:* one function gives every consumer the same answer for the swap.
+- **V17-11. Whether the champion is in force is the caller's.** The certificates cannot show the revisions; the
+  control plane's revision history does. A champion that leaves force closes the challenger's enrollment, and that
+  challenger is not promotable. *Why:* a verifier holds no state and calls no network service.
+- **V17-12. A superseded champion is never restored; the promoted challenger's monitor starts in its slice.** *Why:*
+  restoring would put back a certificate whose measurement no longer describes the decisions; the monitor continues
+  over the records the challenger decided, then over every record automated under it.
+- **V17-13. One account per (tenant, environment, domain), and its window pinned.** Every v1.7 attempt of an account
+  states the same `window_days` and `total_ppm`; the window is (`sealed_at` − `window_days` days, `sealed_at`], a READY
+  in the same second counted; a v1.6 attempt debits the least whole ppm at or above its `delta`. Promotion checks the
+  one READY it holds: the same account values as a v1.7 champion, and a `spent_ppm` that includes the champion's debit
+  when the champion was sealed in the window (§4.2 check 8). *Why:* the format review found that, with per-certificate
+  account values and an unstated window, the statement across attempts did not follow from what the format fixes,
+  and that promotion held a READY it did not check; both would change verdicts if added after the freeze.
+
 ## decision-certificate.v1.6 (proposed 2026-11-29; frozen 2026-11-30)
 
 Design of record: the decision lifecycle design (tenant × domain), §3 T4/T6, §3.1, §8.3, §9. The design (r1) was

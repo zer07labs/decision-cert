@@ -7,9 +7,10 @@
 //   node wasm/conformance.cjs <package-dir> <fixtures-dir> [set ...]
 //
 // <package-dir> is the built package (wasm/dist) or an installed one (node_modules/decision-cert).
-// The sets are v1 (the top level of fixtures/), v1.1, v1.2, v1.3, v1.4, v1.5, v1.6 and inclusion-v1; all
-// of them by default. A v1.6 document (one with an expected flow and env) goes through
-// verifySequentialDocument, every other one through verifyDocument. Prints a count per set and the .wasm's SHA-256; exits 1 on any disagreement.
+// The sets are v1 (the top level of fixtures/), v1.1, v1.2, v1.3, v1.4, v1.5, v1.6, v1.7, v1.7-promotion and
+// inclusion-v1; all of them by default. A document with an expected flow and env goes through
+// verifyAttemptDocument when it names v1.7 and verifySequentialDocument otherwise, every other one through
+// verifyDocument; a promotion vector goes through verifyPromotionDocument. Prints a count per set and the .wasm's SHA-256; exits 1 on any disagreement.
 "use strict";
 
 const crypto = require("node:crypto");
@@ -25,9 +26,10 @@ const dc = require(path.resolve(pkgDir));
 const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, "package.json"), "utf8"));
 
 // The least number of documents per set, as the Rust CI step checks.
-const SETS = { v1: 14, "v1.1": 9, "v1.2": 25, "v1.3": 43, "v1.4": 84, "v1.5": 108, "v1.6": 146 };
+const SETS = { v1: 14, "v1.1": 9, "v1.2": 25, "v1.3": 43, "v1.4": 84, "v1.5": 108, "v1.6": 146, "v1.7": 57 };
+const PROMOTION_MIN = 28;
 const INCLUSION_MIN_CASES = 300;
-const sets = wanted.length ? wanted : [...Object.keys(SETS), "inclusion-v1"];
+const sets = wanted.length ? wanted : [...Object.keys(SETS), "v1.7-promotion", "inclusion-v1"];
 // A document without an expected tenant (v1 to v1.4, which bind none) is checked under this one.
 const NO_TENANT = "conformance";
 // The check time for a document whose own timestamps are not in the spec's form.
@@ -42,14 +44,18 @@ const CERT_ERRORS = new Set([
   "KeyMode",
   "WrongFlow",
   "WrongEnv",
+  "NotPromotable",
 ]);
 
-// The document check a fixture's expectations call for: with an expected flow and env (v1.6),
-// verifySequentialDocument; otherwise verifyDocument.
+// The document check a fixture's expectations call for: with an expected flow and env,
+// verifyAttemptDocument for a v1.7 certificate and verifySequentialDocument otherwise (v1.6);
+// without them, verifyDocument.
 function verifyFor(f, raw, tenant, keys, now) {
-  return typeof f.flow === "string" && typeof f.env === "string"
-    ? dc.verifySequentialDocument(raw, tenant, keys, f.flow, f.env, now)
-    : dc.verifyDocument(raw, tenant, keys, now);
+  if (typeof f.flow !== "string" || typeof f.env !== "string") return dc.verifyDocument(raw, tenant, keys, now);
+  const cert = JSON.parse(raw);
+  return cert && cert.spec === "decision-certificate.v1.7"
+    ? dc.verifyAttemptDocument(raw, tenant, keys, f.flow, f.env, now)
+    : dc.verifySequentialDocument(raw, tenant, keys, f.flow, f.env, now);
 }
 
 const failures = [];
@@ -233,6 +239,37 @@ function checkMutations(set) {
   return f.cases.length;
 }
 
+// Every promotion vector (spec v1.7 §4.2) through verifyPromotionDocument at its `now`: the verdict, the
+// challenger's id and its expiry.
+function checkPromotions() {
+  const dir = path.join(fixturesDir, "v1.7-promotion");
+  const names = fs.readdirSync(dir).filter((n) => n.endsWith(".json")).sort();
+  let valid = 0;
+  for (const n of names) {
+    const where = `v1.7-promotion/${n.slice(0, -5)}`;
+    const text = fs.readFileSync(path.join(dir, n), "utf8");
+    const f = JSON.parse(text);
+    const tree = spans(text);
+    const challenger = tree.members.get("challenger").text;
+    const champion = tree.members.get("champion").text;
+    if (stable(JSON.parse(challenger)) !== stable(f.challenger)) fail(where, "challenger span does not match");
+    const r = dc.verifyPromotionDocument(challenger, champion, f.tenant, JSON.stringify(f.keys), f.flow, f.env, f.now);
+    if (r.certificate_id !== dc.certificateId(challenger)) fail(where, `certificate_id ${r.certificate_id}`);
+    const v = r.verification;
+    if (f.valid) {
+      valid++;
+      if (v.verdict !== "accepted") fail(where, `refused: ${v.error}: ${v.message}`);
+      else if (!r.expiry || r.expiry.expired) fail(where, "accepted without an unexpired challenger");
+    } else if (v.verdict !== "refused") fail(where, `accepted, expected the error ${f.error}`);
+    else {
+      if (!CERT_ERRORS.has(v.error)) fail(where, `unknown error name ${v.error}`);
+      if (!v.message.includes(f.error)) fail(where, `error ${JSON.stringify(v.message)} does not mention ${JSON.stringify(f.error)}`);
+    }
+  }
+  if (names.length < PROMOTION_MIN) fail("v1.7-promotion", `${names.length} vectors, expected at least ${PROMOTION_MIN}`);
+  return { vectors: names.length, valid };
+}
+
 function withoutDetail(v) {
   if (v && typeof v === "object" && !Array.isArray(v)) {
     const { detail, ...rest } = v;
@@ -300,6 +337,13 @@ for (const set of sets) {
       .map(([k, n]) => `${k} ${n}`)
       .join(", ");
     summary.push(`${set}: ${cases} cases (${parts}), ${failures.length - before} disagreements`);
+    continue;
+  }
+  if (set === "v1.7-promotion") {
+    const { vectors, valid } = checkPromotions();
+    summary.push(
+      `${set}: ${vectors} vectors (${valid} promotable, ${vectors - valid} not), ${failures.length - before} disagreements`,
+    );
     continue;
   }
   if (!(set in SETS)) {

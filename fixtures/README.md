@@ -26,6 +26,15 @@ Fixtures are never edited by hand. Keys and signatures here are public test mate
 `mutations/schema_invalid.json`. Each file also carries the expected `flow` and `env`; verify it with
 `verify_sequential` (Python `verify_sequential`, npm `verifySequentialDocument`).
 
+**v1.7.** [`v1.7/`](v1.7/) is the set for the frozen
+[`decision-certificate.v1.7`](../spec/decision-certificate.v1.7.md), written by
+`gen_positive_fixtures.py`, with its own `FIXTURES.sha256` and `mutations/schema_invalid.json` (edits of the role,
+challenger and budget only; the v1.6 fields' mutations are v1.6's). Each file carries the expected `tenant`, `flow` and
+`env`; verify it with `verify_attempt` (npm `verifyAttemptDocument`). Every certificate seals `delta` = 0.02.
+[`v1.7-promotion/`](v1.7-promotion/) holds the promotion vectors of spec v1.7 §4.2: a challenger, its champion, the
+expected tenant, flow and environment, `now` and the verdict of `verify_promotion` (npm `verifyPromotionDocument`),
+with `PROMOTION.sha256`.
+
 **v1.6 counting vectors.** [`v1.6-counting/`](v1.6-counting/) is not a certificate set. It
 holds the counting rules of spec v1.6 §1.1, §1.6 and §1.7 as data, for an issuer elsewhere to
 reproduce: `explore_draws.json` (salt commitments and bp2 buckets), `units/` (one attempt's records and

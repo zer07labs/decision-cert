@@ -1,0 +1,279 @@
+{
+  "name": "valid_challenger_renewal",
+  "certificate": {
+    "spec": "decision-certificate.v1.7",
+    "domain": "hmda-approval",
+    "decision": "approved",
+    "options": [
+      "yes",
+      "no"
+    ],
+    "model_id": "b1/lightgbm@lgbm-4.7.0-seed7",
+    "manifest_hash": "sha256:abababababababababababababababababababababababababababababababab",
+    "data_hash": "sha256:0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+    "n_cal": 2500,
+    "n_temperature": 0,
+    "split": {
+      "method": "time",
+      "seed": null
+    },
+    "calibration_map": {
+      "kind": "temperature",
+      "params": {
+        "temperature": 1.3173913043478263
+      },
+      "label_budget": null
+    },
+    "rule": {
+      "cannot_tell_above": null,
+      "unscored": "abstain"
+    },
+    "alpha": 0.05,
+    "delta": 0.02,
+    "method": "confidence_sequence",
+    "risk": "automated_error",
+    "n": 2500,
+    "abstain_below": 0.8829170572757721,
+    "coverage": 0.4116,
+    "ucb": null,
+    "realized_band": {
+      "level": 0.95,
+      "low": 0.00509235702384,
+      "high": 0.0360849109891
+    },
+    "segments": [],
+    "window": {
+      "start": "2026-11-14T00:00:00Z",
+      "end": "2026-12-12T00:00:00Z"
+    },
+    "fitted_at": "2027-01-12T06:00:00Z",
+    "expires_at": "2027-04-12T00:00:00Z",
+    "audit": {
+      "mode": "sample",
+      "rate": 0.2,
+      "n": 320,
+      "propensity_logged": true
+    },
+    "issuer": {
+      "tool": "decision-cert",
+      "version": "0.11.0"
+    },
+    "confidence_bins": [
+      0,
+      0.5,
+      0.6,
+      0.7,
+      0.8,
+      0.85,
+      0.9,
+      0.95,
+      0.99,
+      1
+    ],
+    "confidence_histogram": {
+      "counts": [
+        0,
+        310,
+        320,
+        330,
+        280,
+        300,
+        340,
+        420,
+        150
+      ],
+      "unscored": 50
+    },
+    "automate_options": [
+      "yes",
+      "no"
+    ],
+    "cost": null,
+    "pvalue": null,
+    "loss_sum": null,
+    "realized_cost": null,
+    "tenant": "acme-bank",
+    "signer": {
+      "mode": "operator"
+    },
+    "automated": {
+      "coverage": 0.4116,
+      "ucb": null,
+      "realized_band": {
+        "level": 0.95,
+        "low": 0.00509235702384,
+        "high": 0.0360849109891
+      },
+      "loss_sum": null,
+      "realized_cost": null
+    },
+    "sequential": {
+      "flow": "loan-intake",
+      "env": "live",
+      "attempt": "att-2026-11-13-1",
+      "preregistration": {
+        "digest": "sha256:f4ba0514b9b072a3ec391c48b86b1703111a1b4613dc1b4bffb770f7d6ad9e25",
+        "config_digest": "sha256:66d8ff0e1176f4e9ef630d397f600586c8b70f6872e7eae0e3211990122ba44d",
+        "sealed_at": "2026-11-13T00:00:00Z",
+        "classes": {
+          "by": "none",
+          "field": null,
+          "values": []
+        },
+        "basis": "exploration",
+        "exploration_rate": 0.2,
+        "exploration": {
+          "experiment_id": "exp-01JD7Q2M8V0000000000000002",
+          "bucket_version": "bp2",
+          "unit": "decision",
+          "unit_source": "decision_id",
+          "unit_key_id": null,
+          "salt_commitment": "sha256:143c8fefad8c96c888ebf088eed84eae2bae3cdc95e1f3766f4a7b7a56bfc34d",
+          "salt": "ab48f93876ff242ab567d18b5dd437b1d61a05971696507f669f40ab4c43ac9c"
+        },
+        "resolution_window_hours": 24,
+        "model_verification": "recompute",
+        "eligibility": [
+          "max_amount"
+        ],
+        "limits": {
+          "unclassifiable": 5,
+          "lost_draws": 0,
+          "duplicates": 3,
+          "pre_known": 2,
+          "erased": 2
+        },
+        "fidelity_sample": 50,
+        "interim_rule": "escalate",
+        "label_horizon_days": 30,
+        "adjudication_days": 0,
+        "no_news_rule": null,
+        "min_weekly_cycles": 4,
+        "max_window_days": 90,
+        "pause_budget": {
+          "count": 2,
+          "seconds": 86400
+        },
+        "tail_level": 0.01,
+        "ttl_days": 90,
+        "stopping_rule": "every_class_crosses"
+      },
+      "record_range": {
+        "cutoff": "2027-01-12T00:00:00Z",
+        "revision_from": 5,
+        "revision_to": 6,
+        "first": "decision-api:sha256:a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e",
+        "last": "decision-api:sha256:3547cb112ac4489af2310c0626cdba6f3097a2ad5a3b42ddd3b59c76c7a079a3",
+        "decided": 2500,
+        "tested": 320,
+        "outcome_source": {
+          "table": "tenant_lake.outcomes",
+          "snapshot_id": "8233445566778899001"
+        }
+      },
+      "labels": {
+        "basis": {
+          "ground_truth": 0,
+          "action_conditional": 320,
+          "decider_choice": 0
+        },
+        "resolution": {
+          "observed": 317,
+          "no_news": 0,
+          "missing_as_error": 2,
+          "not_executed": 1
+        },
+        "contested": 0,
+        "adjudicated": 0
+      },
+      "reconciliation": {
+        "health_digest": "sha256:509b379919be899763f70ae103615847de448944aaa8ad681c6a5664c687e5a6",
+        "draws": {
+          "answered": 540,
+          "sealed": 531,
+          "unsealed": 9,
+          "lost": 0
+        },
+        "unclassifiable": 0,
+        "duplicates": 1,
+        "pre_known": 0,
+        "erased": 0,
+        "rescored_untested": 1,
+        "fidelity_checked": 50,
+        "pauses": {
+          "count": 1,
+          "seconds": 3600
+        },
+        "tail": {
+          "decided": 812,
+          "selected": 160,
+          "status": {
+            "answered": 150,
+            "score_unavailable": 0,
+            "explore_skipped": 0,
+            "cap_exhausted": 4,
+            "gate_unavailable": 0,
+            "explore_refused": 6,
+            "explore_prepared": 0
+          },
+          "resolved": 120,
+          "errors": 3
+        }
+      },
+      "results": [
+        {
+          "value": null,
+          "n": 320,
+          "errors": 5,
+          "delta": 0.02,
+          "status": {
+            "answered": 315,
+            "score_unavailable": 2,
+            "explore_skipped": 0,
+            "cap_exhausted": 0,
+            "gate_unavailable": 0,
+            "explore_refused": 3,
+            "explore_prepared": 0
+          },
+          "unsealed": 0,
+          "rescored": 2
+        }
+      ],
+      "role": "challenger",
+      "challenger": {
+        "champion": {
+          "certificate_id": "sha256:7f23302fef538ac0fbf3ff80b0da8c600598316f6a751a7d186d9237f73ea612",
+          "spec": "decision-certificate.v1.6",
+          "attempt": "att-2026-08-01-1",
+          "preregistration_digest": "sha256:efbca32e7f44a9327f444a9b0348ef2e9b18b44b66702b2942405cdd803cf753",
+          "experiment_id": "exp-01JD7Q2M8V0000000000000001",
+          "model_id": "b1/lightgbm@lgbm-4.7.0-seed7",
+          "manifest_hash": "sha256:abababababababababababababababababababababababababababababababab",
+          "expires_at": "2027-02-10T00:00:00Z"
+        },
+        "changes": []
+      },
+      "budget": {
+        "window_days": 365,
+        "total_ppm": 100000,
+        "spent_ppm": 20000,
+        "debit_ppm": 20000
+      }
+    },
+    "signer_key_id": "ed25519:56475aa75463474c",
+    "signature": "4dRs1nyXphvB6tqvJW40LjT--cwTfLOIN_O6oFjtofKSgxCdZvr382KV-Rua8jhjpIxgqI1O-J31gLQwnKX0Bw"
+  },
+  "tenant": "acme-bank",
+  "flow": "loan-intake",
+  "env": "live",
+  "keys": {
+    "ed25519:56475aa75463474c": {
+      "key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+      "mode": "operator"
+    }
+  },
+  "body_jcs_b64": "eyJhYnN0YWluX2JlbG93IjowLjg4MjkxNzA1NzI3NTc3MjEsImFscGhhIjowLjA1LCJhdWRpdCI6eyJtb2RlIjoic2FtcGxlIiwibiI6MzIwLCJwcm9wZW5zaXR5X2xvZ2dlZCI6dHJ1ZSwicmF0ZSI6MC4yfSwiYXV0b21hdGVfb3B0aW9ucyI6WyJ5ZXMiLCJubyJdLCJhdXRvbWF0ZWQiOnsiY292ZXJhZ2UiOjAuNDExNiwibG9zc19zdW0iOm51bGwsInJlYWxpemVkX2JhbmQiOnsiaGlnaCI6MC4wMzYwODQ5MTA5ODkxLCJsZXZlbCI6MC45NSwibG93IjowLjAwNTA5MjM1NzAyMzg0fSwicmVhbGl6ZWRfY29zdCI6bnVsbCwidWNiIjpudWxsfSwiY2FsaWJyYXRpb25fbWFwIjp7ImtpbmQiOiJ0ZW1wZXJhdHVyZSIsImxhYmVsX2J1ZGdldCI6bnVsbCwicGFyYW1zIjp7InRlbXBlcmF0dXJlIjoxLjMxNzM5MTMwNDM0NzgyNjN9fSwiY29uZmlkZW5jZV9iaW5zIjpbMCwwLjUsMC42LDAuNywwLjgsMC44NSwwLjksMC45NSwwLjk5LDFdLCJjb25maWRlbmNlX2hpc3RvZ3JhbSI6eyJjb3VudHMiOlswLDMxMCwzMjAsMzMwLDI4MCwzMDAsMzQwLDQyMCwxNTBdLCJ1bnNjb3JlZCI6NTB9LCJjb3N0IjpudWxsLCJjb3ZlcmFnZSI6MC40MTE2LCJkYXRhX2hhc2giOiJzaGEyNTY6MGYwZjBmMGYwZjBmMGYwZjBmMGYwZjBmMGYwZjBmMGYwZjBmMGYwZjBmMGYwZjBmMGYwZjBmMGYwZjBmMGYwZiIsImRlY2lzaW9uIjoiYXBwcm92ZWQiLCJkZWx0YSI6MC4wMiwiZG9tYWluIjoiaG1kYS1hcHByb3ZhbCIsImV4cGlyZXNfYXQiOiIyMDI3LTA0LTEyVDAwOjAwOjAwWiIsImZpdHRlZF9hdCI6IjIwMjctMDEtMTJUMDY6MDA6MDBaIiwiaXNzdWVyIjp7InRvb2wiOiJkZWNpc2lvbi1jZXJ0IiwidmVyc2lvbiI6IjAuMTEuMCJ9LCJsb3NzX3N1bSI6bnVsbCwibWFuaWZlc3RfaGFzaCI6InNoYTI1NjphYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwibWV0aG9kIjoiY29uZmlkZW5jZV9zZXF1ZW5jZSIsIm1vZGVsX2lkIjoiYjEvbGlnaHRnYm1AbGdibS00LjcuMC1zZWVkNyIsIm4iOjI1MDAsIm5fY2FsIjoyNTAwLCJuX3RlbXBlcmF0dXJlIjowLCJvcHRpb25zIjpbInllcyIsIm5vIl0sInB2YWx1ZSI6bnVsbCwicmVhbGl6ZWRfYmFuZCI6eyJoaWdoIjowLjAzNjA4NDkxMDk4OTEsImxldmVsIjowLjk1LCJsb3ciOjAuMDA1MDkyMzU3MDIzODR9LCJyZWFsaXplZF9jb3N0IjpudWxsLCJyaXNrIjoiYXV0b21hdGVkX2Vycm9yIiwicnVsZSI6eyJjYW5ub3RfdGVsbF9hYm92ZSI6bnVsbCwidW5zY29yZWQiOiJhYnN0YWluIn0sInNlZ21lbnRzIjpbXSwic2VxdWVudGlhbCI6eyJhdHRlbXB0IjoiYXR0LTIwMjYtMTEtMTMtMSIsImJ1ZGdldCI6eyJkZWJpdF9wcG0iOjIwMDAwLCJzcGVudF9wcG0iOjIwMDAwLCJ0b3RhbF9wcG0iOjEwMDAwMCwid2luZG93X2RheXMiOjM2NX0sImNoYWxsZW5nZXIiOnsiY2hhbXBpb24iOnsiYXR0ZW1wdCI6ImF0dC0yMDI2LTA4LTAxLTEiLCJjZXJ0aWZpY2F0ZV9pZCI6InNoYTI1Njo3ZjIzMzAyZmVmNTM4YWMwZmJmM2ZmODBiMGRhOGM2MDA1OTgzMTZmNmE3NTFhN2QxODZkOTIzN2Y3M2VhNjEyIiwiZXhwZXJpbWVudF9pZCI6ImV4cC0wMUpEN1EyTThWMDAwMDAwMDAwMDAwMDAwMSIsImV4cGlyZXNfYXQiOiIyMDI3LTAyLTEwVDAwOjAwOjAwWiIsIm1hbmlmZXN0X2hhc2giOiJzaGEyNTY6YWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYiIsIm1vZGVsX2lkIjoiYjEvbGlnaHRnYm1AbGdibS00LjcuMC1zZWVkNyIsInByZXJlZ2lzdHJhdGlvbl9kaWdlc3QiOiJzaGEyNTY6ZWZiY2EzMmU3ZjQ0YTkzMjdmNDQ0YTliMDM0OGVmMmU5YjE4YjQ0YjY2NzAyYjI5NDI0MDVjZGQ4MDNjZjc1MyIsInNwZWMiOiJkZWNpc2lvbi1jZXJ0aWZpY2F0ZS52MS42In0sImNoYW5nZXMiOltdfSwiZW52IjoibGl2ZSIsImZsb3ciOiJsb2FuLWludGFrZSIsImxhYmVscyI6eyJhZGp1ZGljYXRlZCI6MCwiYmFzaXMiOnsiYWN0aW9uX2NvbmRpdGlvbmFsIjozMjAsImRlY2lkZXJfY2hvaWNlIjowLCJncm91bmRfdHJ1dGgiOjB9LCJjb250ZXN0ZWQiOjAsInJlc29sdXRpb24iOnsibWlzc2luZ19hc19lcnJvciI6Miwibm9fbmV3cyI6MCwibm90X2V4ZWN1dGVkIjoxLCJvYnNlcnZlZCI6MzE3fX0sInByZXJlZ2lzdHJhdGlvbiI6eyJhZGp1ZGljYXRpb25fZGF5cyI6MCwiYmFzaXMiOiJleHBsb3JhdGlvbiIsImNsYXNzZXMiOnsiYnkiOiJub25lIiwiZmllbGQiOm51bGwsInZhbHVlcyI6W119LCJjb25maWdfZGlnZXN0Ijoic2hhMjU2OjY2ZDhmZjBlMTE3NmY0ZTllZjYzMGQzOTdmNjAwNTg2YzhiNzBmNjg3MmU3ZWFlMGUzMjExOTkwMTIyYmE0NGQiLCJkaWdlc3QiOiJzaGEyNTY6ZjRiYTA1MTRiOWIwNzJhM2VjMzkxYzQ4Yjg2YjE3MDMxMTFhMWI0NjEzZGMxYjRiZmZiNzcwZjdkNmFkOWUyNSIsImVsaWdpYmlsaXR5IjpbIm1heF9hbW91bnQiXSwiZXhwbG9yYXRpb24iOnsiYnVja2V0X3ZlcnNpb24iOiJicDIiLCJleHBlcmltZW50X2lkIjoiZXhwLTAxSkQ3UTJNOFYwMDAwMDAwMDAwMDAwMDAyIiwic2FsdCI6ImFiNDhmOTM4NzZmZjI0MmFiNTY3ZDE4YjVkZDQzN2IxZDYxYTA1OTcxNjk2NTA3ZjY2OWY0MGFiNGM0M2FjOWMiLCJzYWx0X2NvbW1pdG1lbnQiOiJzaGEyNTY6MTQzYzhmZWZhZDhjOTZjODg4ZWJmMDg4ZWVkODRlYWUyYmFlM2NkYzk1ZTFmMzc2NmY0YTdiN2E1NmJmYzM0ZCIsInVuaXQiOiJkZWNpc2lvbiIsInVuaXRfa2V5X2lkIjpudWxsLCJ1bml0X3NvdXJjZSI6ImRlY2lzaW9uX2lkIn0sImV4cGxvcmF0aW9uX3JhdGUiOjAuMiwiZmlkZWxpdHlfc2FtcGxlIjo1MCwiaW50ZXJpbV9ydWxlIjoiZXNjYWxhdGUiLCJsYWJlbF9ob3Jpem9uX2RheXMiOjMwLCJsaW1pdHMiOnsiZHVwbGljYXRlcyI6MywiZXJhc2VkIjoyLCJsb3N0X2RyYXdzIjowLCJwcmVfa25vd24iOjIsInVuY2xhc3NpZmlhYmxlIjo1fSwibWF4X3dpbmRvd19kYXlzIjo5MCwibWluX3dlZWtseV9jeWNsZXMiOjQsIm1vZGVsX3ZlcmlmaWNhdGlvbiI6InJlY29tcHV0ZSIsIm5vX25ld3NfcnVsZSI6bnVsbCwicGF1c2VfYnVkZ2V0Ijp7ImNvdW50IjoyLCJzZWNvbmRzIjo4NjQwMH0sInJlc29sdXRpb25fd2luZG93X2hvdXJzIjoyNCwic2VhbGVkX2F0IjoiMjAyNi0xMS0xM1QwMDowMDowMFoiLCJzdG9wcGluZ19ydWxlIjoiZXZlcnlfY2xhc3NfY3Jvc3NlcyIsInRhaWxfbGV2ZWwiOjAuMDEsInR0bF9kYXlzIjo5MH0sInJlY29uY2lsaWF0aW9uIjp7ImRyYXdzIjp7ImFuc3dlcmVkIjo1NDAsImxvc3QiOjAsInNlYWxlZCI6NTMxLCJ1bnNlYWxlZCI6OX0sImR1cGxpY2F0ZXMiOjEsImVyYXNlZCI6MCwiZmlkZWxpdHlfY2hlY2tlZCI6NTAsImhlYWx0aF9kaWdlc3QiOiJzaGEyNTY6NTA5YjM3OTkxOWJlODk5NzYzZjcwYWUxMDM2MTU4NDdkZTQ0ODk0NGFhYThhZDY4MWM2YTU2NjRjNjg3ZTVhNiIsInBhdXNlcyI6eyJjb3VudCI6MSwic2Vjb25kcyI6MzYwMH0sInByZV9rbm93biI6MCwicmVzY29yZWRfdW50ZXN0ZWQiOjEsInRhaWwiOnsiZGVjaWRlZCI6ODEyLCJlcnJvcnMiOjMsInJlc29sdmVkIjoxMjAsInNlbGVjdGVkIjoxNjAsInN0YXR1cyI6eyJhbnN3ZXJlZCI6MTUwLCJjYXBfZXhoYXVzdGVkIjo0LCJleHBsb3JlX3ByZXBhcmVkIjowLCJleHBsb3JlX3JlZnVzZWQiOjYsImV4cGxvcmVfc2tpcHBlZCI6MCwiZ2F0ZV91bmF2YWlsYWJsZSI6MCwic2NvcmVfdW5hdmFpbGFibGUiOjB9fSwidW5jbGFzc2lmaWFibGUiOjB9LCJyZWNvcmRfcmFuZ2UiOnsiY3V0b2ZmIjoiMjAyNy0wMS0xMlQwMDowMDowMFoiLCJkZWNpZGVkIjoyNTAwLCJmaXJzdCI6ImRlY2lzaW9uLWFwaTpzaGEyNTY6YTc5MzdiNjRiOGNhYTU4ZjAzNzIxYmI2YmFjZjVjNzhjYjIzNWZlYmUwZTcwYjFiODRjZDk5NTQxNDYxYTA4ZSIsImxhc3QiOiJkZWNpc2lvbi1hcGk6c2hhMjU2OjM1NDdjYjExMmFjNDQ4OWFmMjMxMGMwNjI2Y2RiYTZmMzA5N2EyYWQ1YTNiNDJkZGQzYjU5Yzc2YzdhMDc5YTMiLCJvdXRjb21lX3NvdXJjZSI6eyJzbmFwc2hvdF9pZCI6IjgyMzM0NDU1NjY3Nzg4OTkwMDEiLCJ0YWJsZSI6InRlbmFudF9sYWtlLm91dGNvbWVzIn0sInJldmlzaW9uX2Zyb20iOjUsInJldmlzaW9uX3RvIjo2LCJ0ZXN0ZWQiOjMyMH0sInJlc3VsdHMiOlt7ImRlbHRhIjowLjAyLCJlcnJvcnMiOjUsIm4iOjMyMCwicmVzY29yZWQiOjIsInN0YXR1cyI6eyJhbnN3ZXJlZCI6MzE1LCJjYXBfZXhoYXVzdGVkIjowLCJleHBsb3JlX3ByZXBhcmVkIjowLCJleHBsb3JlX3JlZnVzZWQiOjMsImV4cGxvcmVfc2tpcHBlZCI6MCwiZ2F0ZV91bmF2YWlsYWJsZSI6MCwic2NvcmVfdW5hdmFpbGFibGUiOjJ9LCJ1bnNlYWxlZCI6MCwidmFsdWUiOm51bGx9XSwicm9sZSI6ImNoYWxsZW5nZXIifSwic2lnbmVyIjp7Im1vZGUiOiJvcGVyYXRvciJ9LCJzaWduZXJfa2V5X2lkIjoiZWQyNTUxOTo1NjQ3NWFhNzU0NjM0NzRjIiwic3BlYyI6ImRlY2lzaW9uLWNlcnRpZmljYXRlLnYxLjciLCJzcGxpdCI6eyJtZXRob2QiOiJ0aW1lIiwic2VlZCI6bnVsbH0sInRlbmFudCI6ImFjbWUtYmFuayIsInVjYiI6bnVsbCwid2luZG93Ijp7ImVuZCI6IjIwMjYtMTItMTJUMDA6MDA6MDBaIiwic3RhcnQiOiIyMDI2LTExLTE0VDAwOjAwOjAwWiJ9fQ==",
+  "certificate_id": "sha256:3be7d269542d08fcc7abc52d806208d335cf1db65c3f6da6505a8a27d8993360",
+  "valid": true,
+  "error": null
+}

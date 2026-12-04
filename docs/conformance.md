@@ -1,6 +1,6 @@
 # Conformance: proving a verifier agrees
 
-A verifier of decision certificates (`decision-certificate.v1` to `v1.6`) in any language
+A verifier of decision certificates (`decision-certificate.v1` to `v1.7`) in any language
 conforms when it agrees with the reference verifier, the Rust crate in [`rust/`](../rust/), on every
 file in [`fixtures/`](../fixtures/) and its per-version sets, [`fixtures/v1.1/`](../fixtures/v1.1/)
 to [`fixtures/v1.5/`](../fixtures/v1.5/). A verifier may support fewer specs: it then rejects the
@@ -33,8 +33,8 @@ Each `fixtures/*.json` file is an object:
 | `certificate_id` | `sha256:` + lowercase hex SHA-256 of the RFC 8785 bytes of the whole `certificate` |
 | `valid` | whether `certificate` verifies against `keys` |
 | `error` | for an invalid certificate, a substring of the reference verifier's error, else null |
-| `tenant` | v1.5 and v1.6 sets only: the expected tenant the certificate is verified for |
-| `flow`, `env` | v1.6 set only: the expected flow and environment (`verify_sequential`, spec v1.6 §4) |
+| `tenant` | v1.5, v1.6 and v1.7 sets only: the expected tenant the certificate is verified for |
+| `flow`, `env` | v1.6 and v1.7 sets only: the expected flow and environment (`verify_sequential`, spec v1.6 §4; `verify_attempt` for a certificate naming v1.7, spec v1.7 §4.1) |
 
 The v1.6 set ([`fixtures/v1.6/`](../fixtures/v1.6/)) belongs to the v1.6 spec (**frozen** 2026-11-30). A
 verifier that does not support v1.6 rejects it with `spec is not`. Its counting vectors
@@ -42,6 +42,12 @@ verifier that does not support v1.6 rejects it with `spec is not`. Its counting 
 reference counter, and a second counter written from the spec text alone
 ([`python/tests/independent_counter.py`](../python/tests/independent_counter.py)) reproduces every one. A v1.6
 verifier also recomputes the tail monitor (`tail_trips`) from `reconciliation.tail.resolved` and `.errors`.
+
+The v1.7 set ([`fixtures/v1.7/`](../fixtures/v1.7/)) belongs to the v1.7 spec (**frozen** 2026-12-04); its files have
+v1.6's fields and are verified with `verify_attempt`. The promotion vectors
+([`fixtures/v1.7-promotion/`](../fixtures/v1.7-promotion/)) are pairs: each file has `challenger`, `champion`, `tenant`,
+`flow`, `env`, `keys`, `now`, `valid` and `error`, and a conforming verifier gives `verify_promotion` (spec v1.7 §4.2)
+the expected verdict. Their manifest is `PROMOTION.sha256`.
 
 For every file, a conforming verifier must:
 

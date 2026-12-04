@@ -1,7 +1,7 @@
 {
   "name": "decision-cert",
-  "version": "0.10.0",
-  "description": "Verify decision certificates (decision-certificate.v1 to v1.5) and their transparency-log inclusion proofs, offline: the Rust verifier compiled to WebAssembly",
+  "version": "0.11.0",
+  "description": "Verify decision certificates (decision-certificate.v1 to v1.7) and their transparency-log inclusion proofs, offline: the Rust verifier compiled to WebAssembly",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

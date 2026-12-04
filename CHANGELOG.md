@@ -1,10 +1,29 @@
 # Changelog
 
-All notable changes to this repository. The spec (`decision-certificate.v1`, `v1.1`, `v1.2`, `v1.3`, `v1.4`, `v1.5` and `v1.6`, all
+All notable changes to this repository. The spec (`decision-certificate.v1`, `v1.1`, `v1.2`, `v1.3`, `v1.4`, `v1.5`, `v1.6` and `v1.7`, all
 frozen) is versioned separately; this log covers the crate, the verifiers, the fixtures and the docs.
 
 ## Unreleased
 
+`decision-certificate.v1.7` (**frozen** 2026-12-04): challenger attempts beside a certified champion, release trains,
+and the delta budget across attempts. v1 to v1.6 are unchanged, and so are their fixtures, counting vectors and
+verdicts. The version moves to 0.11.0; the release tag waits for the owner's go.
+
+- **Spec and schema** `spec/decision-certificate.v1.7.md` and `.schema.json`: a v1.6 certificate plus `sequential.role`
+  (`standalone` or `challenger`), `sequential.challenger` (the champion cited by id, spec, attempt, pre-registration
+  digest, experiment id, model release and expiry, and the declared `changes`) and `sequential.budget` (the account
+  across attempts in parts per million, `delta` = `debit_ppm` ÷ 10⁶). Signed message: v1.6's with the context string
+  `decision-cert/certificate.v1.7`. DECISIONS V17-1 to V17-13.
+- **Verifiers** (Rust, Python, WebAssembly): `verify_attempt` (v1.7 only) and `verify_promotion` (the challenger, its
+  champion, `now`; a refusal is `NotPromotable` with its reason, except the challenger's own failure, returned as
+  `verify_attempt` gives it), and their document forms (`verifyAttemptDocument`,
+  `verifyPromotionDocument`). `verify`, `verify_for_tenant` and `verify_sequential` refuse a v1.7 certificate. The
+  command-line verifiers route a v1.7 certificate with `--flow` and `--env` to `verify_attempt`.
+- **Fixtures** `fixtures/v1.7/` (57 certificates and 115 schema mutations, `FIXTURES.sha256`) and
+  `fixtures/v1.7-promotion/` (28 promotion vectors, `PROMOTION.sha256`), from the reference signing code; every one
+  seals `delta` = 0.02. The Python oracle test adds 600 random v1.7 edits, compared message for message.
+- **Reference signing**: `certify.sign` signs v1.7, and `certify.champion_citation` copies a champion's citation from its
+  signed certificate. Issuance of v1.7 from records is not part of this release.
 - **Cloud KMS signers**: `interop/kms-ed25519/gcp/` adds v1.6 certificates signed by a GCP Cloud KMS
   `EC_SIGN_ED25519` key (pure Ed25519, plus three cases refused as `BadSignature`; Cloud KMS has no Ed25519ph),
   checked by `verify.sh` through the Rust, Python and WebAssembly verifiers (DECISIONS V16-34).

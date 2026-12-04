@@ -428,6 +428,86 @@ SEGMENT_PATHS = [
 ]
 
 
+V17_PATHS = [
+    "sequential.role",
+    "sequential.challenger",
+    "sequential.challenger.changes",
+    "sequential.challenger.champion.certificate_id",
+    "sequential.challenger.champion.spec",
+    "sequential.challenger.champion.attempt",
+    "sequential.challenger.champion.preregistration_digest",
+    "sequential.challenger.champion.experiment_id",
+    "sequential.challenger.champion.model_id",
+    "sequential.challenger.champion.manifest_hash",
+    "sequential.challenger.champion.expires_at",
+    "sequential.budget.window_days",
+    "sequential.budget.total_ppm",
+    "sequential.budget.spent_ppm",
+    "sequential.budget.debit_ppm",
+    "sequential.attempt",
+    "sequential.preregistration.sealed_at",
+    "sequential.preregistration.digest",
+    "model_id",
+    "manifest_hash",
+    "delta",
+    "spec",
+    "automate_options",
+    "confidence_bins",
+    "calibration_map.kind",
+    "calibration_map.params.temperature",
+    "confidence_histogram.counts",
+]
+
+V17_VALUES: list[Any] = [
+    "standalone",
+    "challenger",
+    "shadow",
+    None,
+    [],
+    ["model_release"],
+    ["alpha", "model_release"],
+    ["model_release", "alpha"],
+    ["model_release", "model_release"],
+    ["prompt"],
+    "decision-certificate.v1.5",
+    "decision-certificate.v1.6",
+    "decision-certificate.v1.7",
+    "att-2026-08-01-1",
+    "att-2026-11-13-1",
+    "exp-01JD7Q2M8V0000000000000001",
+    "b1/lightgbm@lgbm-4.7.0-seed7",
+    "b1/lightgbm@lgbm-4.8.0-seed7",
+    "lightgbm",
+    "sha256:" + "ab" * 32,
+    "sha256:" + "0" * 64,
+    "2026-11-13T00:00:00Z",
+    "2027-02-10T00:00:00Z",
+    "2027-02-10T23:59:60Z",
+    "2026-08-01T00:00:00Z",
+    0,
+    1,
+    365,
+    3650,
+    3651,
+    20000,
+    50000,
+    100000,
+    999999,
+    1000000,
+    2**32,
+    0.05,
+    0.02,
+    ["yes", "maybe"],
+    ["no", "yes"],
+    ["yes"],
+    [0, 0.9, 0.5, 1],
+    [0, 0.5, 1],
+    "nonsense",
+    "temperature",
+    -1.0,
+]
+
+
 def cases() -> list[tuple[str, str]]:
     """(name, fixture-file text). Most are a single edit, re-signed; some are raw JSON text."""
     rng = random.Random(20261107)
@@ -558,6 +638,29 @@ def cases() -> list[tuple[str, str]]:
             cert = c
         f16 = {"certificate": cert, "keys": {KID: KEYS[KID]}, "tenant": "acme-bank", "flow": flow, "env": env}
         out.append((f"v16-edit{i}", json.dumps(f16)))
+    v17 = [
+        "v1.7/valid_standalone",
+        "v1.7/valid_standalone_ground_truth",
+        "v1.7/valid_challenger_model_release",
+        "v1.7/valid_challenger_ground_truth_shadow",
+        "v1.7/valid_challenger_renewal",
+        "v1.7/valid_challenger_train",
+    ]
+    for i in range(600):
+        c = base(rng.choice(v17))
+        for _ in range(1 + (rng.random() < 0.3)):
+            path = rng.choice(V17_PATHS)
+            value = rng.choice(V17_VALUES + EDGE_VALUES[:24])
+            try:
+                c = set_path(c, path, value)
+            except (KeyError, IndexError, TypeError):
+                continue
+        try:
+            cert = resign_for(c, "acme-bank")
+        except dc.Invalid:
+            cert = c
+        f17 = {"certificate": cert, "keys": {KID: KEYS[KID]}, "tenant": "acme-bank", "flow": "loan-intake"}
+        out.append((f"v17-edit{i}", json.dumps({**f17, "env": "live"})))
     for name, raw in [("minus-zero-int", '"n": -0'), ("float-int", '"n": 2500.0'), ("exp-int", '"n": 25e2')]:
         c = resign(base())
         text = json.dumps({"certificate": c, "keys": KEYS}).replace('"n": 2500', raw, 1)
@@ -570,7 +673,9 @@ def python_verdict(text: str) -> dict[str, Any]:
         f = dc.loads(text)
         if "flow" in f:
             keys = dc.tenant_keys_from_json(f["keys"])
-            v = dc.verify_sequential(f["certificate"], f["tenant"], keys, f["flow"], f["env"])
+            attempt = isinstance(f["certificate"], dict) and f["certificate"].get("spec") == dc.SPEC_V1_7
+            check = dc.verify_attempt if attempt else dc.verify_sequential
+            v = check(f["certificate"], f["tenant"], keys, f["flow"], f["env"])
         elif "tenant" in f:
             v = dc.verify_for_tenant(f["certificate"], f["tenant"], dc.tenant_keys_from_json(f["keys"]))
         else:
@@ -630,7 +735,7 @@ def test_python_and_rust_agree(tmp_path: Path) -> None:
             # v1.6: a check's message word for word (spec v1.6 §2.6 is ported line by line); reading errors
             # (types, unknown or missing fields) on either side are compared by kind, as for every spec
             or (
-                name.startswith("v16")
+                name.startswith(("v16", "v17"))
                 and not r["valid"]
                 and not _reading(r["error"])
                 and not _reading(py["error"])

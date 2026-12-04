@@ -1,7 +1,7 @@
 # decision-cert (npm)
 
 Verify [decision certificates](https://github.com/zer07labs/decision-cert) (`decision-certificate.v1`
-to `v1.6`) and their transparency-log inclusion proofs (`decision-cert-inclusion.v1`) in Node.js. The
+to `v1.7`) and their transparency-log inclusion proofs (`decision-cert-inclusion.v1`) in Node.js. The
 package is the Rust `decision-cert` crate compiled to WebAssembly: the same code makes every check, so
 a verdict here is the crate's verdict. CI runs every conformance fixture of the repository through
 this package and compares each verdict with the crate's.
@@ -57,6 +57,20 @@ A `decision-certificate.v1.6` is verified for its expected tenant,
 **flow and environment**: the crate's `verify_sequential`, then expiry at `now`, as separate results.
 `verifyDocument` refuses a v1.6 certificate, so a consumer cannot accept one without the flow and
 environment checks. Two more error names come with it: `WrongFlow` and `WrongEnv`.
+
+### A v1.7 certificate and a promotion
+
+```js
+const { verifyAttemptDocument, verifyPromotionDocument } = require("decision-cert");
+const a = verifyAttemptDocument(certText, "acme-bank", keysText, "loan-intake", "live", now);
+const p = verifyPromotionDocument(challengerText, championText, "acme-bank", keysText, "loan-intake", "live", now);
+```
+
+A `decision-certificate.v1.7` is verified like a v1.6 one, by the crate's `verify_attempt`; `verifySequentialDocument`
+and `verifyDocument` refuse it. A challenger's certificate takes force only by promotion: `verifyPromotionDocument` is
+the crate's `verify_promotion`, which checks the challenger against the champion it cites at `now` and gives the
+challenger's id and expiry. A refusal other than the challenger's own is `NotPromotable`, with the reason in `message`.
+Whether the champion is the certificate in force is the caller's to check.
 
 ### Errors
 

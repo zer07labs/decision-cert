@@ -8,7 +8,8 @@ Exit 2: usage error, an unreadable file, or a keys file that is not a JSON objec
 `--tenant`: of key entries, spec v1.5 §4).
 With `--tenant`, the certificate is verified for that expected tenant (any spec; a v1.5 certificate
 needs it). With `--flow` and `--env` as well, it is verified as a v1.6 certificate for that tenant, flow and
-environment (spec v1.6 §4; only a v1.6 certificate, which needs them). The Rust `decision-cert verify` behaves the
+environment (spec v1.6 §4; only a v1.6 certificate, which needs them), or as a v1.7 certificate when it names
+v1.7 (spec v1.7 §4.1). The Rust `decision-cert verify` behaves the
 same.
 
 `python -m decision_cert verify-pack <pack> [--keys <keys.json>] [--now <ts>] [--no-recompute | --require-recompute]
@@ -86,12 +87,14 @@ from pathlib import Path
 from typing import Any
 
 from . import (
+    SPEC_V1_7,
     CertError,
     Invalid,
     loads,
     tenant_keys_from_json,
     timestamp,
     verify,
+    verify_attempt,
     verify_for_tenant,
     verify_sequential,
 )
@@ -292,12 +295,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _usage(f"{args.cert}: {e}")
 
     try:
+        doc = loads(text)
         if tenant_keys is not None and args.flow is not None:
-            cert = verify_sequential(loads(text), args.tenant, tenant_keys, args.flow, args.env)
+            attempt = isinstance(doc, dict) and doc.get("spec") == SPEC_V1_7
+            check = verify_attempt if attempt else verify_sequential
+            cert = check(doc, args.tenant, tenant_keys, args.flow, args.env)
         elif tenant_keys is not None:
-            cert = verify_for_tenant(loads(text), args.tenant, tenant_keys)
+            cert = verify_for_tenant(doc, args.tenant, tenant_keys)
         else:
-            cert = verify(loads(text), keys)
+            cert = verify(doc, keys)
     except CertError as e:
         print(f"{args.cert}: {e}", file=sys.stderr)
         return 1
