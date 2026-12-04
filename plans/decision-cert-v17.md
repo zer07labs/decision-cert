@@ -76,8 +76,8 @@ bound gives the cross-attempt statement (rests on the control plane's ledger, no
 |---|---|---|
 | P1 | Spec text + schema; DECISIONS (V17-1 to V17-13) | DONE |
 | P2 | Rust verifier (`verify_attempt`, `verify_promotion`), conformance tests | DONE |
-| P3 | Python verifier parity; reference signing; fixtures v1.7 (54 + 115 mutations) + promotion (21); manifests; wasm exports + conformance | DONE |
-| P4 | Docs, CHANGELOG, README/CLAUDE.md, version 0.11.0 (done); gates; two independent reviews; PR | IN PROGRESS |
+| P3 | Python verifier parity; reference signing; fixtures v1.7 (57 + 115 mutations) + promotion (28); manifests; wasm exports + conformance | DONE |
+| P4 | Docs, CHANGELOG, README/CLAUDE.md, version 0.11.0; gates; independent format review (B1/B2 fixed, V17-13); PR #83 merged; tag v0.11.0 awaits the owner | DONE |
 
 Owner rule (2026-12-04): a control plane's READY refuses delta > 0.02, so every v1.7 fixture (and the v1.6
 champion beside it) seals delta = 0.02, debit 20000 ppm of 100000 per 365 days (V17-9).
