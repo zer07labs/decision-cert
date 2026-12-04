@@ -141,6 +141,19 @@ pub(crate) fn check(c: &Certificate) -> Result<(), CertError> {
     Ok(())
 }
 
+/// A v1.6 attempt's debit in the account: the least whole number of parts per million whose
+/// binary64 quotient by 10^6 is at least its `delta` (spec v1.7 §1.5).
+pub fn debit_ppm(delta: f64) -> u32 {
+    let mut d = (delta * 1e6).ceil().clamp(0.0, 1e6) as u32;
+    while f64::from(d) / 1e6 < delta && d < 1_000_000 {
+        d += 1;
+    }
+    while d > 0 && f64::from(d - 1) / 1e6 >= delta {
+        d -= 1;
+    }
+    d
+}
+
 /// The two certificates' differences in each named change of spec v1.7 §1.4 but `configuration`,
 /// in [`CHANGES`] order: (name, differs).
 pub(crate) fn differences(
@@ -180,4 +193,22 @@ pub(crate) fn differences(
         ),
         ("rule", jcs(av, &["rule"])? != jcs(bv, &["rule"])?),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::debit_ppm;
+
+    #[test]
+    fn a_v1_6_debit_is_the_least_whole_ppm_at_or_above_delta() {
+        assert_eq!(debit_ppm(0.02), 20_000);
+        assert_eq!(debit_ppm(0.05), 50_000);
+        assert_eq!(debit_ppm(1e-12), 1);
+        assert_eq!(debit_ppm(0.020_000_000_1), 20_001);
+        assert_eq!(debit_ppm(0.999_999), 999_999);
+        assert_eq!(debit_ppm(0.999_999_5), 1_000_000);
+        for d in [1_u32, 7, 19_999, 20_000, 333_333, 999_999] {
+            assert_eq!(debit_ppm(f64::from(d) / 1e6), d);
+        }
+    }
 }

@@ -10,6 +10,7 @@ same, check for check and message for message.
 from __future__ import annotations
 
 import itertools
+import math
 from collections.abc import Mapping
 from typing import Any
 
@@ -36,7 +37,8 @@ _LEAP = "a v1.6 date has no leap second (seconds 60) (spec v1.6 §2.7)"
 def _v16_timestamp(s: str) -> Any:
     from ._verify import Invalid, timestamp
 
-    if len(s) == 20 and s[17:19] == "60":
+    b = s.encode()  # bytes, as the crate counts them
+    if len(b) == 20 and b[17:19] == b"60":
         raise Invalid(_LEAP)
     return timestamp(s)
 
@@ -99,6 +101,17 @@ def check(c: Mapping[str, Any]) -> str | None:
             "challenger changes list model_release exactly when model_id or manifest_hash differs from the champion's"
         )
     return None
+
+
+def debit_ppm(delta: float) -> int:
+    """A v1.6 attempt's debit in the account: the least whole number of parts per million whose binary64 quotient by
+    10^6 is at least its `delta` (spec v1.7 §1.5)."""
+    d = int(min(max(math.ceil(delta * 1e6), 0), 1_000_000))
+    while d / 1e6 < delta and d < 1_000_000:
+        d += 1
+    while d > 0 and (d - 1) / 1e6 >= delta:
+        d -= 1
+    return d
 
 
 def differences(

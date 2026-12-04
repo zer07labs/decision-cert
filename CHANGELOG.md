@@ -13,14 +13,14 @@ verdicts. The version moves to 0.11.0; the release tag waits for the owner's go.
   (`standalone` or `challenger`), `sequential.challenger` (the champion cited by id, spec, attempt, pre-registration
   digest, experiment id, model release and expiry, and the declared `changes`) and `sequential.budget` (the account
   across attempts in parts per million, `delta` = `debit_ppm` ÷ 10⁶). Signed message: v1.6's with the context string
-  `decision-cert/certificate.v1.7`. DECISIONS V17-1 to V17-12.
+  `decision-cert/certificate.v1.7`. DECISIONS V17-1 to V17-13.
 - **Verifiers** (Rust, Python, WebAssembly): `verify_attempt` (v1.7 only) and `verify_promotion` (the challenger, its
   champion, `now`; a refusal is `NotPromotable` with its reason, except the challenger's own failure, returned as
   `verify_attempt` gives it), and their document forms (`verifyAttemptDocument`,
   `verifyPromotionDocument`). `verify`, `verify_for_tenant` and `verify_sequential` refuse a v1.7 certificate. The
   command-line verifiers route a v1.7 certificate with `--flow` and `--env` to `verify_attempt`.
 - **Fixtures** `fixtures/v1.7/` (57 certificates and 115 schema mutations, `FIXTURES.sha256`) and
-  `fixtures/v1.7-promotion/` (21 promotion vectors, `PROMOTION.sha256`), from the reference signing code; every one
+  `fixtures/v1.7-promotion/` (28 promotion vectors, `PROMOTION.sha256`), from the reference signing code; every one
   seals `delta` = 0.02. The Python oracle test adds 600 random v1.7 edits, compared message for message.
 - **Reference signing**: `certify.sign` signs v1.7, and `certify.champion_citation` copies a champion's citation from its
   signed certificate. Issuance of v1.7 from records is not part of this release.

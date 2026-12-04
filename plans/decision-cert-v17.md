@@ -74,7 +74,7 @@ bound gives the cross-attempt statement (rests on the control plane's ledger, no
 
 | # | Phase | Status |
 |---|---|---|
-| P1 | Spec text + schema; DECISIONS (V17-1 to V17-12) | DONE |
+| P1 | Spec text + schema; DECISIONS (V17-1 to V17-13) | DONE |
 | P2 | Rust verifier (`verify_attempt`, `verify_promotion`), conformance tests | DONE |
 | P3 | Python verifier parity; reference signing; fixtures v1.7 (54 + 115 mutations) + promotion (21); manifests; wasm exports + conformance | DONE |
 | P4 | Docs, CHANGELOG, README/CLAUDE.md, version 0.11.0 (done); gates; two independent reviews; PR | IN PROGRESS |

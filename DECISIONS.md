@@ -52,6 +52,13 @@ refunds). A one-way door: merged on green CI and one independent format review, 
 - **V17-12. A superseded champion is never restored; the promoted challenger's monitor starts in its slice.** *Why:*
   restoring would put back a certificate whose measurement no longer describes the decisions; the monitor continues
   over the records the challenger decided, then over every record automated under it.
+- **V17-13. One account per (tenant, environment, domain), and its window pinned.** Every v1.7 attempt of an account
+  states the same `window_days` and `total_ppm`; the window is (`sealed_at` − `window_days` days, `sealed_at`], a READY
+  in the same second counted; a v1.6 attempt debits the least whole ppm at or above its `delta`. Promotion checks the
+  one READY it holds: the same account values as a v1.7 champion, and a `spent_ppm` that includes the champion's debit
+  when the champion was sealed in the window (§4.2 check 8). *Why:* the format review found that, with per-certificate
+  account values and an unstated window, the statement across attempts did not follow from what the format fixes,
+  and that promotion held a READY it did not check; both would change verdicts if added after the freeze.
 
 ## decision-certificate.v1.6 (proposed 2026-11-29; frozen 2026-11-30)
 

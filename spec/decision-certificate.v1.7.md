@@ -148,17 +148,22 @@ pre-registration, and READY is refused when the debit would take the account ove
 an attempt that is abandoned, closes unissued, is aborted or is restarted keeps its debit, because its outcomes may
 have been seen.
 
-The account is over a rolling window of `budget.window_days` days. At the attempt's `sealed_at`, `budget.spent_ppm` is
-the sum of the debits of the account's other READYs whose `sealed_at` is in the `window_days` days before it, and
-`budget.debit_ppm` is this attempt's debit. Amounts are whole **parts per million** of probability, and the attempt's
-`delta` is `debit_ppm` ÷ 10⁶. The pre-registration seals the four values, so the certificate states the account as it
+The account has **one window and one total**: `budget.window_days` and `budget.total_ppm` are the account's, and every
+v1.7 attempt of the account states the same two values (promotion checks it between a challenger and a v1.7 champion,
+§4.2). An attempt's **window** is the interval (`sealed_at` − `window_days` × 86400 seconds, `sealed_at`], in whole
+seconds. `budget.spent_ppm` is the sum of the debits of the account's other READYs whose `sealed_at` is in the
+attempt's window, a READY sealed in the same second included, and `budget.debit_ppm` is this attempt's debit. Amounts
+are whole **parts per million** of probability, and the attempt's `delta` is `debit_ppm` ÷ 10⁶. A v1.6 attempt in the
+account debits the least whole number of parts per million *d* such that *d* ÷ 10⁶ ≥ its `delta`, both binary64, so
+the account never counts less than any attempt's `delta`. The pre-registration seals the four values, so the certificate states the account as it
 stood when the attempt was pre-registered. A control plane may set a smaller largest debit per READY than the format
 allows (for example 0.02, a fiftieth of an account of 0.1 per rolling year) and refuse a READY above it; that limit is
 its policy, not a check of this spec. Every fixture of §7 seals `delta` = 0.02.
 
 **The statement across attempts.** With v1.6 §1.4's statement for each attempt: if every READY of the account is
-debited as above, then for any `window_days`-long interval, the debits of the attempts sealed in it sum to at most
-`budget.total_ppm` ÷ 10⁶, so the probability that any of those attempts was issued while some class's average
+debited as above, then for any interval (*t* − `window_days` days, *t*], the debits of the attempts sealed in it sum to
+at most `total_ppm` ÷ 10⁶. (The attempt sealed last in the interval has every other one in its window, so their debits
+are in its `spent_ppm`, and its `spent_ppm` + `debit_ppm` ≤ `total_ppm`.) So the probability that any of those attempts was issued while some class's average
 conditional error probability was at least its `alpha` is at most `total_ppm` ÷ 10⁶ (a union bound over the attempts).
 This is what makes choosing among challengers, promoting only the ones that cross, and re-measuring after a failure safe
 to do: each try is paid for. The bound rests on the control plane's account being complete. A verifier checks that the
@@ -212,14 +217,15 @@ Every field is required; each is an integer.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `window_days` | 1 to 3650 | The account's rolling window, in days (§1.5). The lifecycle's is 365. |
-| `total_ppm` | 1 to 999999 | The account's total over any window, in parts per million. |
-| `spent_ppm` | 0 to 999999 | The debits of the account's other READYs in the window before `sealed_at`. |
+| `window_days` | 1 to 3650 | The account's rolling window, in days (§1.5), the same in every attempt of the account. The lifecycle's is 365. |
+| `total_ppm` | 1 to 999999 | The account's total over any window, in parts per million, the same in every attempt of the account. |
+| `spent_ppm` | 0 to 999999 | The debits of the account's other READYs in this attempt's window (§1.5). |
 | `debit_ppm` | 1 to 999999 | This attempt's debit: `delta` = `debit_ppm` ÷ 10⁶. |
 
 ### 2.5 Checks beyond the schema
 
-Every v1.6 check (v1.6 §2.7) applies to a v1.7 certificate, plus:
+Every v1.6 check (v1.6 §2.7) applies to a v1.7 certificate, then these, in the order listed; the first that fails is
+the reason given:
 
 - `role` and `challenger` agree: `challenger` is null exactly when `role` is `standalone`.
 - **Budget.** `delta` equals `debit_ppm` ÷ 10⁶, one IEEE-754 binary64 division compared as binary64; and
@@ -227,7 +233,8 @@ Every v1.6 check (v1.6 §2.7) applies to a v1.7 certificate, plus:
 - **Challenger**, when not null:
   - `changes` distinct, each a name of §1.4's table, sorted bytewise;
   - `champion.certificate_id` and `champion.preregistration_digest` are digests, `champion.attempt` a reference
-    string, `champion.experiment_id` a reference string or null, `champion.model_id` in v1's form,
+    string, `champion.experiment_id` a reference string or null, `champion.spec`
+    `decision-certificate.v1.6` or `decision-certificate.v1.7`, `champion.model_id` in v1's form,
     `champion.manifest_hash` a digest or null, `champion.expires_at` a v1.6 timestamp;
   - `sequential.preregistration.sealed_at` is before `champion.expires_at`: the champion was in force when the
     challenger was pre-registered;
@@ -270,6 +277,10 @@ v1.6 §4 applies to a v1.7 certificate in force: a case is automated only in the
 cap that depends on earlier traffic limits automation, each decision holds the certificate's attempt, pre-registration
 digest and record range, and the certificate is in force only while its post-certification monitor has not tripped.
 
+`verify_attempt` accepting a challenger's certificate does not put it in force: read its `role`. The certificate states
+its account's `window_days` and `total_ppm` but does not fix them, so a consumer compares them with its own account's
+policy.
+
 A standalone v1.7 certificate takes force as a v1.6 certificate does. A challenger's certificate takes force **only by
 promotion** (§4.2), or, when its champion is no longer in force (§1.3), by the lifecycle's ordinary publication.
 
@@ -295,7 +306,12 @@ expected tenant, flow and environment and the caller's `now`. It refuses the pro
    `manifest_hash`); when `changes` is empty, the two `config_digest`s are equal; when `configuration` is in
    `changes`, they differ;
 7. the challenger's `alpha` is not above the champion's: a promotion never loosens the level;
-8. `now` is before the champion's `expires_at` and before the challenger's.
+8. the budget agrees with the champion's READY (§1.5): when the champion is v1.7, the two certificates state the same
+   `window_days` and `total_ppm`; and when the champion's `sealed_at` is in the challenger's window, the challenger's
+   `spent_ppm` is at least the champion's debit (`debit_ppm` for v1.7, §1.5's conversion of `delta` for v1.6);
+9. `now` is before the champion's `expires_at` and before the challenger's.
+
+The checks run in this order, and the first that fails is the reason given.
 
 A refused promotion is `NotPromotable`, with the reason, with one exception: a challenger that does not verify (check 1,
 §4.1) is refused with its own error, exactly as `verify_attempt` gives it, so the challenger is always checked first. A
@@ -327,6 +343,11 @@ v1.6 §5 applies in full. In addition:
   separate reading of both certificates and the evidence behind them.
 - **That the cited champion was in force.** The certificate cites it; the control plane's revisions show it (§2.5).
 - **A complete account.** The budget's statement across attempts rests on the control plane's account (§1.5).
+  Promotion checks it against the one READY it holds, the champion's (§4.2 check 8), and no other.
+- **The right account.** The certificate states the account's `window_days` and `total_ppm`; that they are the
+  consumer's policy is the consumer's to check (§4.1).
+- **That `config_digest` moved only with the declared changes**, or that the measurement parameters (§1.4) match the
+  champion's. Each attempt is read under its own pre-registration.
 
 ## 6. Size, binning and privacy of the histogram
 

@@ -610,7 +610,7 @@ fn only_verify_attempt_reads_a_v1_7_certificate() {
 /// from `verify_promotion`, and its document form agrees.
 #[test]
 fn every_v1_7_promotion_vector_gets_its_verdict() {
-    let set = fixtures("v1.7-promotion", 21);
+    let set = fixtures("v1.7-promotion", 28);
     assert!(set.iter().any(|(_, f)| f["valid"] == true));
     assert!(set.iter().any(|(_, f)| f["valid"] == false));
     for (name, f) in set {

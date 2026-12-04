@@ -87,7 +87,7 @@ def promotions() -> list[tuple[str, Any]]:
     found = sorted(
         (p.stem, dc.loads(p.read_text(encoding="utf-8"))) for p in (FIXTURES / "v1.7-promotion").glob("*.json")
     )
-    assert len(found) >= 21
+    assert len(found) >= 28
     return found
 
 
@@ -205,3 +205,11 @@ def test_verify_for_tenant_refuses_a_v1_6_certificate() -> None:
         dc.verify_sequential(f["certificate"], f["tenant"], keys, "other-flow", f["env"])
     with pytest.raises(dc.WrongEnv):
         dc.verify_sequential(f["certificate"], f["tenant"], keys, f["flow"], "sandbox")
+
+
+def test_a_v1_6_debit_is_the_least_whole_ppm_at_or_above_delta() -> None:
+    from decision_cert._challenger import debit_ppm
+
+    assert debit_ppm(0.02) == 20_000 and debit_ppm(0.05) == 50_000 and debit_ppm(1e-12) == 1
+    assert debit_ppm(0.0200000001) == 20_001 and debit_ppm(0.999999) == 999_999 and debit_ppm(0.9999995) == 1_000_000
+    assert all(debit_ppm(d / 1e6) == d for d in (1, 7, 19_999, 20_000, 333_333, 999_999))

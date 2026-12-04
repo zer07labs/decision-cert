@@ -1290,6 +1290,25 @@ def verify_promotion(
         raise NotPromotable("changes lists configuration, but the config_digest is the champion's")
     if a["alpha"] > b["alpha"]:
         raise NotPromotable("a promotion never raises alpha")
+    # check 8: one account, and the champion's READY in the challenger's spent (spec v1.7 §1.5)
+    ab = cited_budget = role["budget"]  # type: ignore[index]
+    bb = None if b.get("attempt_role") is None else b["attempt_role"]["budget"]
+    if bb is not None and (ab["window_days"] != bb["window_days"] or ab["total_ppm"] != bb["total_ppm"]):
+        raise NotPromotable(
+            "the challenger's window_days and total_ppm differ from its champion's: one account (spec v1.7 §1.5)"
+        )
+    sealed_a = _challenger._v16_timestamp(sa["preregistration"]["sealed_at"])
+    sealed_b = _challenger._v16_timestamp(sb["preregistration"]["sealed_at"])
+    try:
+        start: dt.datetime | None = sealed_a - dt.timedelta(days=ab["window_days"])
+    except OverflowError:
+        start = None
+    if (start is None or start < sealed_b) and sealed_b <= sealed_a:
+        debit = bb["debit_ppm"] if bb is not None else _challenger.debit_ppm(b["delta"] or 0.0)
+        if cited_budget["spent_ppm"] < debit:
+            raise NotPromotable(
+                "the challenger's spent_ppm omits its champion's debit, sealed in its window (spec v1.7 §1.5)"
+            )
     if cv.is_expired(now):
         raise NotPromotable("the champion has expired")
     if ch.is_expired(now):

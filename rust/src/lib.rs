@@ -842,6 +842,30 @@ pub fn verify_promotion(
     if a.alpha > b.alpha {
         return no("a promotion never raises alpha".into());
     }
+    // check 8: one account, and the champion's READY in the challenger's spent (spec v1.7 §1.5)
+    let (Some(ab), bb) = (
+        ch.attempt_role().map(|r| &r.budget),
+        b.attempt_role.as_ref().map(|r| &r.budget),
+    ) else {
+        return no("the certificate is a standalone attempt, not a challenger".into());
+    };
+    if bb.is_some_and(|bb| ab.window_days != bb.window_days || ab.total_ppm != bb.total_ppm) {
+        return no("the challenger's window_days and total_ppm differ from its champion's: one account (spec v1.7 §1.5)".into());
+    }
+    let (sealed_a, sealed_b) = (
+        sequential::v16_timestamp(&sa.preregistration.sealed_at)?,
+        sequential::v16_timestamp(&sb.preregistration.sealed_at)?,
+    );
+    let from = sealed_a.checked_sub(time::Duration::days(i64::from(ab.window_days)));
+    if from.is_none_or(|f| f < sealed_b) && sealed_b <= sealed_a {
+        let debit = match bb {
+            Some(bb) => bb.debit_ppm,
+            None => challenger::debit_ppm(b.delta.unwrap_or(0.0)),
+        };
+        if ab.spent_ppm < debit {
+            return no("the challenger's spent_ppm omits its champion's debit, sealed in its window (spec v1.7 §1.5)".into());
+        }
+    }
     if now >= cv.expires_at {
         return no("the champion has expired".into());
     }

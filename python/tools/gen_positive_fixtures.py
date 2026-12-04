@@ -1926,6 +1926,49 @@ def v17_promotions() -> dict[str, dict[str, Any]]:
     raised["sequential"]["challenger"]["changes"] = ["alpha", "model_release"]
     case("invalid_alpha_raised", raised, low_alpha, np + "a promotion never raises alpha")
     case("invalid_champion_expired", release(), champion, np + "the champion has expired", now=V16_EXPIRES)
+    # check 8: one account, and the champion's READY in the challenger's spent (spec v1.7 §1.5)
+    standalone = ct.sign(v17_base(), KEY)
+    case(
+        "invalid_other_account",
+        v17_base(standalone, attempt="att-2026-11-13-2", budget={**V17_BUDGET, "window_days": 180}),
+        standalone,
+        np + "the challenger's window_days and total_ppm differ from its champion's",
+    )
+    case(
+        "invalid_spent_omits_v1_7_champion",
+        v17_base(standalone, attempt="att-2026-11-13-2", budget={**V17_BUDGET, "spent_ppm": 10000}),
+        standalone,
+        np + "the challenger's spent_ppm omits its champion's debit",
+    )
+    case(
+        "invalid_spent_omits_v1_6_champion",
+        release(budget={**V17_BUDGET, "spent_ppm": 0}),
+        champion,
+        np + "the challenger's spent_ppm omits its champion's debit",
+    )
+    case(
+        "valid_champion_sealed_before_window",
+        release(budget={**V17_BUDGET, "window_days": 30, "spent_ppm": 0}),
+        champion,
+    )
+    lowered = release(results=[(None, first_crossing(5, 0.045, V17_DELTA), 5)])
+    lowered["alpha"] = 0.045
+    lowered["sequential"]["challenger"]["changes"] = ["alpha", "model_release"]
+    case("valid_alpha_lowered", lowered, champion)
+    threshold = release()
+    threshold["abstain_below"] = 0.9
+    case("invalid_abstain_below_changed_unlisted", threshold, champion, np + "changes must list abstain_below")
+    lasting = v17_v16()
+    lasting["sequential"]["preregistration"]["ttl_days"] = 365
+    lasting["expires_at"] = "2027-11-12T00:00:00Z"  # record_range.cutoff + 365 days
+    lasting = ct.sign(lasting, KEY)
+    case(
+        "invalid_challenger_expired",
+        release(lasting),
+        lasting,
+        np + "the challenger has expired",
+        now=V17_DATES["expires"],
+    )
     bad_sig = ct.sign(release(), KEY)
     bad_sig["sequential"]["budget"]["spent_ppm"] = 0
     case("invalid_challenger_tampered", bad_sig, champion, "signature")
