@@ -3,7 +3,7 @@
 //! the checks beyond the schema (§2.5) and promotion (§4.2).
 //!
 //! A v1.7 certificate is a v1.6 certificate with three more fields in `sequential`. They are read
-//! apart from the v1.6 block ([`crate::read`]), so a v1.6 certificate parses, and is refused,
+//! apart from the v1.6 block (when the certificate is read), so a v1.6 certificate parses, and is refused,
 //! exactly as before.
 
 use serde::Deserialize;
