@@ -10,24 +10,6 @@
   },
   "groups": [
     {
-      "name": "branchpoint_bp2_bucket",
-      "sha256": "ffefd0efadeb6ed56b7fcaba19d11418bd5f462904c8a6767827548b96f9f438",
-      "copies": {
-        "decision-cert": [
-          "contract/vendor/branchpoint-bp2/branchpoint_bucket_golden.json"
-        ]
-      }
-    },
-    {
-      "name": "decision_api_gate_response_v2",
-      "sha256": "ebe16e7702074cb9eed79a01897b6436fa7085ce9adbac46959cd86e77fdf9c5",
-      "copies": {
-        "decision-cert": [
-          "contract/vendor/decision-api/decision-api-gate-response-v2/gate_response_v2_golden.json"
-        ]
-      }
-    },
-    {
       "name": "decision_cert_v16_fixtures",
       "sha256": "8abf106e44fc48bdab5c63aaf6d96c54fb20d8a25f5407eeef9d36225152cb27",
       "copies": {
