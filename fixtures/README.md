@@ -44,6 +44,11 @@ and the hash list `COUNTING.sha256`.
 [`python/tools/gen_counting_vectors.py`](../python/tools/gen_counting_vectors.py) writes it from the
 reference counter, `decision_cert.issue.sequential`. Salts there are test values only.
 
+**Outcome rule.** [`outcome-rule/`](outcome-rule/) holds the replay vectors of spec v1.6 §1.1's
+label-resolution contract: several outcomes in, one selected label out. It is for any system that
+selects a label, not only an issuer; its [`README.md`](outcome-rule/README.md) gives the format.
+[`python/tools/gen_outcome_rule_vectors.py`](../python/tools/gen_outcome_rule_vectors.py) writes it.
+
 **inclusion-v1.** [`inclusion-v1/`](inclusion-v1/) is the set for
 [`decision-cert-inclusion.v1`](../spec/decision-cert-inclusion.v1.md): proof
 bundles, consistency documents, log trust configurations and leaves over two synthetic logs, plus

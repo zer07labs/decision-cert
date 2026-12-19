@@ -44,6 +44,7 @@ PyPI and npm, all `decision-cert`) or a git revision. It holds no data and never
 | `wasm/build.sh` | build the npm package `decision-cert` (the crate as WebAssembly, wasm-pack `--target nodejs`) into `wasm/dist/`; prints the `.wasm` SHA-256 |
 | `node wasm/conformance.cjs wasm/dist fixtures [set ...]` | every fixture set through the WebAssembly build against the Rust tests' verdicts (CI job `wasm`) |
 | `cd interop/c2sp && go run . ../../fixtures/inclusion-v1` | the independent check of the inclusion checkpoints with the Go C2SP libraries (CI job `c2sp-interop`, informational) |
+| `cd python && uv run python tools/gen_outcome_rule_vectors.py` | regenerate `fixtures/outcome-rule/` (expectations written by hand in the tool, from spec v1.6 §1.1) |
 | `cd python && uv run python tools/gen_demos.py` | rewrite `demo/example/` and `demo/DEMOS.sha256` |
 | `cd python && uv run python -m decision_cert verify-pack <pack> [--keys <keys>]` | verify an evidence pack ([`docs/evidence-pack.md`](docs/evidence-pack.md)) |
 | `cd python && uv run python tools/gen_pack_fixtures.py` | regenerate the evidence-pack fixtures in `python/tests/packs/` from the committed `issued/` certificates (`--issue` re-issues them; never hand-edit) |
