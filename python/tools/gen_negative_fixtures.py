@@ -8,7 +8,7 @@ Each fixture is `valid_basic.json`'s certificate, edited and re-signed with a th
 `[7] * 32`, public and deterministic). The positive fixtures and `mutations/` are generated
 elsewhere and copied here unchanged; this script never touches them. It rewrites
 `fixtures/FIXTURES.sha256` over every v1 fixture file (`fixtures/v1.1/` to `fixtures/v1.6/` and
-`fixtures/v1.6-counting/` and `fixtures/inclusion-v1/` have their own manifests).
+`fixtures/v1.6-counting/` and `fixtures/inclusion-v1/` have their own manifests; `fixtures/outcome-rule/` has none).
 """
 
 from __future__ import annotations
@@ -146,6 +146,7 @@ def manifest() -> str:
             "v1.6-counting",
             "v1.7",
             "v1.7-promotion",
+            "outcome-rule",
             "inclusion-v1",
         }
         & set(p.relative_to(FIXTURES).parts)

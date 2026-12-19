@@ -3,6 +3,13 @@
 All notable changes to this repository. The spec (`decision-certificate.v1`, `v1.1`, `v1.2`, `v1.3`, `v1.4`, `v1.5`, `v1.6` and `v1.7`, all
 frozen) is versioned separately; this log covers the crate, the verifiers, the fixtures and the docs.
 
+## Unreleased
+
+- **Outcome-rule vectors** `fixtures/outcome-rule/outcome_rule_vectors.json`: language-neutral replay vectors of spec
+  v1.6 §1.1's label-resolution contract (duplicates, reordering, provisional outcomes, corrections, disagreeing source
+  events, adjudication, the horizon), for every system that selects a label to replay. The reference counter and the
+  independent counter reproduce each one in every arrival order. No rule, verdict or existing fixture changes.
+
 ## 0.11.0 — 2026-12-04 (tag `v0.11.0`)
 
 `decision-certificate.v1.7` (**frozen** 2026-12-04): challenger attempts beside a certified champion, release trains,

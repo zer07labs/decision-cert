@@ -43,7 +43,8 @@ A record is a mapping:
     release_runnable   whether the pre-registered release can still be run (default true)
     confirmed_at       when an execution confirmation was received, or null
     outcomes           [{label, at, source, settled, basis}]: `at` the receipt time; basis "ground_truth" |
-                       "action_conditional" | "decider_choice"
+                       "action_conditional" | "decider_choice"; `source` the source event (the reporter's id for the
+                       observation, spec v1.6 §1.1), not the reporter: a later one under the same id is a correction
     adjudication       {label, at} for a contested unit, or null
     feed_complete      whether the outcome feed's completeness watermark covers its horizon (default true)
     erased_at          when the record's case was erased (a data subject's erasure), or null
@@ -246,7 +247,7 @@ def _classify(attempt: Mapping[str, Any], u: Unit, counted: bool) -> None:
 
 def _label(attempt: Mapping[str, Any], u: Unit, on: Mapping[str, Any], horizon: dt.datetime) -> None:
     """The label-resolution contract (spec v1.6 §1.1): settled outcomes received after the decision and by the
-    horizon; the latest per source event; contested when sources disagree, then adjudicated or missing."""
+    horizon; the latest per source event; contested when source events disagree, then adjudicated or missing."""
     exploring = attempt["basis"] == "exploration"
     decided = _t(on["decided_at"])
     cutoff = _t(attempt["cutoff"])
