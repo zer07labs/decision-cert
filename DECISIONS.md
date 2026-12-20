@@ -253,3 +253,16 @@ entries record what changed and why.
     are checked.
   - The second counter shares the recipe functions with the package; the recipe itself is cross-checked by the Rust
     crate on every fixture.
+
+### After the freeze: the label rule at equal receipt times (2026-12-20)
+
+- **V16-36. Two labels of one source event at the same second contest the unit.** §1.1 orders outcomes by receipt time
+  in whole seconds and did not settle a tie within one source event; the reference counter let the input order decide.
+  - Chosen: both labels stand, so the unit is contested (adjudicated, else `missing_as_error`). It does not depend on
+    the order of the records, it is what §1.1 already does for two source events at the same second, and when nobody
+    rules it counts an error, so it never helps a class pass.
+  - Refused: a tie-break by label or digest. It is also independent of order, but it selects a truth for no reason
+    found in the evidence.
+  - Refused: finer receipt times. The format's timestamps are whole seconds, and equal times would still exist.
+  - Reversible: it is an erratum with vectors, not a field. A certificate counted from outcomes without such a tie has
+    the same counts under any choice.

@@ -223,6 +223,42 @@ def vectors() -> list[Json]:
         observed("approve"),
     )
 
+    two_at_once = [settled("e1", "approve", 12), settled("e1", "decline", 12)]
+    vec(
+        "one_event_same_second_two_labels",
+        "two labels of one source event received at the same second: neither is later, so both stand and the unit is "
+        "contested; no tie-break picks one",
+        two_at_once,
+        UNRULED,
+    )
+    vec(
+        "one_event_same_second_adjudicated",
+        "contested by two labels of one source event at the same second: adjudicated like any other contest",
+        two_at_once,
+        adjudicated("decline"),
+        ruling("decline", 35),
+    )
+    vec(
+        "one_event_same_second_then_correction",
+        "a later settled outcome of the source event replaces both labels it reported at the same second",
+        [*two_at_once, settled("e1", "refer", 20)],
+        observed("refer"),
+    )
+    vec(
+        "corrected_to_two_labels_in_one_second",
+        "two corrections at the same second replace the earlier label and contest the unit; the earlier one does not "
+        "return",
+        [settled("e1", "approve", 5), settled("e1", "decline", 12), settled("e1", "refer", 12)],
+        UNRULED,
+    )
+    vec(
+        "one_event_same_second_another_event_agrees_with_one",
+        "another source event that agrees with one of two labels reported at the same second does not decide between "
+        "them",
+        [*two_at_once, settled("e2", "approve", 5, "bureau")],
+        UNRULED,
+    )
+
     # adjudication
     dispute = [settled("e1", "approve", 5), settled("e2", "decline", 12, "bureau")]
     vec(

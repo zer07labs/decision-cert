@@ -247,12 +247,14 @@ def _classify(attempt: Mapping[str, Any], u: Unit, counted: bool) -> None:
 
 def _label(attempt: Mapping[str, Any], u: Unit, on: Mapping[str, Any], horizon: dt.datetime) -> None:
     """The label-resolution contract (spec v1.6 §1.1): settled outcomes received after the decision and by the
-    horizon; the latest per source event; contested when source events disagree, then adjudicated or missing."""
+    horizon; the latest per source event; contested when source events disagree, then adjudicated or missing. Two
+    labels of one source event at its latest receipt second both stand, so they contest the unit (ERRATA, 2026-12-20):
+    nothing here depends on the order of the outcomes."""
     exploring = attempt["basis"] == "exploration"
     decided = _t(on["decided_at"])
     cutoff = _t(attempt["cutoff"])
-    latest: dict[str, tuple[dt.datetime, int, Mapping[str, Any]]] = {}
-    for i, o in enumerate(on.get("outcomes") or []):
+    latest: dict[str, tuple[dt.datetime, list[Mapping[str, Any]]]] = {}
+    for o in on.get("outcomes") or []:
         at = _t(o["at"])
         if not o.get("settled", True) or at <= decided or at > horizon or at > cutoff:
             continue
@@ -263,13 +265,17 @@ def _label(attempt: Mapping[str, Any], u: Unit, on: Mapping[str, Any], horizon: 
         if not exploring and o["basis"] != "ground_truth":
             raise Refused("label_basis", f"unit {u.key} has an {o['basis']} label under ground_truth")
         src = str(o.get("source", ""))
-        if src not in latest or (at, i) > latest[src][:2]:
-            latest[src] = (at, i, o)
+        if src not in latest or at > latest[src][0]:
+            latest[src] = (at, [o])
+        elif at == latest[src][0]:
+            latest[src][1].append(o)
     default_basis = "action_conditional" if exploring else "ground_truth"
-    labels = {o["label"] for _, _, o in latest.values()}
+    labels = {o["label"] for _, os in latest.values() for o in os}
     if len(labels) == 1:
-        _, _, o = max(latest.values(), key=lambda x: x[:2])
-        u.resolution, u.label, u.label_basis = "observed", o["label"], o["basis"]
+        newest = max(at for at, _ in latest.values())
+        bases = {o["basis"] for at, os in latest.values() if at == newest for o in os}
+        u.resolution, u.label = "observed", labels.pop()
+        u.label_basis = "action_conditional" if "action_conditional" in bases else "ground_truth"
         return
     u.label_basis = default_basis
     if len(labels) > 1:

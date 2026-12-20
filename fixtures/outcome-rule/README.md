@@ -11,6 +11,9 @@ The rule, in short:
 - A later settled outcome of the **same source event** replaces the earlier one. That is a correction, not a dispute.
 - When the latest labels of **different source events** disagree, the decision is contested and needs an adjudication,
   also when both events come from one source.
+- Two different settled labels of one source event received at the **same second** both stand, when nothing later
+  replaces them: the decision is contested. No tie-break picks one
+  ([`ERRATA`](../../spec/ERRATA.md), 2026-12-20).
 
 ## Format
 
@@ -56,19 +59,20 @@ The vectors have no no-news rule. Where an attempt declares one that applies, an
 4. Run every vector. Do not skip one that fails: your resolver and the rule differ.
 
 [`python/tests/test_outcome_rule.py`](../../python/tests/test_outcome_rule.py) does this for the two counters here, and
-shows which vectors catch each known misreading. Two to check first:
+shows which vectors catch each known misreading. Three to check first:
 
 | Misreading | Vectors that catch it |
 |---|---|
 | another body under the same source event id is a dispute | `correction`, `correction_twice`, `correction_listed_first`, `reordered_corrections_of_two_events` |
 | labels are grouped by source, not by source event | `one_source_two_events_disagree`, `one_source_two_events_adjudicated` |
+| the order read, or an order of the labels, breaks a tie within one source event | `one_event_same_second_two_labels`, `corrected_to_two_labels_in_one_second` |
 
 ## Not covered
 
 The spec does not settle these, so no vector does. Do not read an answer into their absence.
 
-- Two different settled labels of one source event received at the same second.
-- An earlier body repeated after a correction (A, then B, then A again): a no-op, or a new correction.
+- An earlier body repeated after a correction (A, then B, then A again, also when the second A arrives in the same second
+  as B; or A and B in one second, then A again later): a no-op, or a new correction.
 - Whether two sources may use the same source event id for different observations.
 - More than one adjudication, or an adjudication received before the labels it would rule on last changed, when the
   source events still disagree.

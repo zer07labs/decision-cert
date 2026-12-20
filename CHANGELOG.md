@@ -9,6 +9,10 @@ frozen) is versioned separately; this log covers the crate, the verifiers, the f
   v1.6 §1.1's label-resolution contract (duplicates, reordering, provisional outcomes, corrections, disagreeing source
   events, adjudication, the horizon), for every system that selects a label to replay. The reference counter and the
   independent counter reproduce each one in every arrival order. No rule, verdict or existing fixture changes.
+- **Same-second labels** (`spec/ERRATA.md`, 2026-12-20; DECISIONS V16-36): two different settled labels of one source
+  event at its latest receipt second contest the unit. The reference counter let the last record read decide; it and the
+  independent counter no longer depend on the order of the outcomes. Five vectors added. Every other count, and every
+  verifier, is unchanged.
 
 ## 0.11.0 — 2026-12-04 (tag `v0.11.0`)
 

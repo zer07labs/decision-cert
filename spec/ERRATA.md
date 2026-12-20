@@ -88,3 +88,22 @@ one. The reference implementations are `certificate_id` in the Rust crate (`rust
 the Python verifier (`python/src/decision_cert/_verify.py:595`). Each conformance fixture's
 `certificate_id` field fixes the expected value (`docs/conformance.md`, rule 2).
 Fixtures: every file under `fixtures/` (its `certificate_id` field)
+
+## 2026-12-20: two labels of one source event at the same second
+
+Concerns: §1.1 of v1.6 (the label-resolution contract), inherited by v1.7
+Kind: clarification
+§1.1 takes "the latest settled label by receipt time" of each source event, and receipt times are whole seconds. It did
+not say what is latest when one source event has two different settled labels at its latest receipt second. Neither is
+later, so neither replaces the other: both stand as that source event's latest labels, they disagree, and the unit is
+**contested**. It is then resolved like every contested unit: by the adjudication, else `missing_as_error`. A later
+settled outcome of the source event with a body other than these replaces both; whether a repeat of one of them does is
+not settled here (`outcome-rule/README.md`, "Not covered"). No tie-break may pick one (the order read, the order
+of the labels, a digest): the result must not depend on the order of the records.
+In the same way, when outcomes that agree on the selected label share the latest receipt second but not their basis
+(possible only under `exploration`), the label's basis is `action_conditional`, the weaker of the two.
+Before this entry the reference counter let the last record read decide, so the result of such a tie depended on the
+order of its input. No field, count definition or verdict changes, and no earlier fixture has such a tie. A verifier
+does not select labels and is not affected.
+Fixtures: `outcome-rule/outcome_rule_vectors.json` (the `one_event_same_second_*` vectors and
+`corrected_to_two_labels_in_one_second`)

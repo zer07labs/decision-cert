@@ -359,7 +359,7 @@ class _Counter:
         t0 = r["_t"]
         # §2.4: outcomes are read up to the cutoff (a unit that is not mature reports what was read by then)
         end = min(t0 + self.horizon, self.cutoff)
-        counting = [(i, o) for i, o in enumerate(r.get("outcomes") or []) if o["settled"] and t0 < _t(o["at"]) <= end]
+        counting = [o for o in r.get("outcomes") or [] if o["settled"] and t0 < _t(o["at"]) <= end]
         if not counting:
             rule = self.a.get("no_news_rule")
             if (
@@ -370,16 +370,15 @@ class _Counter:
             ):
                 return "no_news", rule["label"], kind, False, False
             return "missing_as_error", None, kind, False, False
-        latest: dict[str, tuple[int, int, Json]] = {}
-        for i, o in counting:
-            k = (_t(o["at"]), i)
-            src = o["source"]
-            if src not in latest or k >= latest[src][:2]:
-                latest[src] = (k[0], k[1], o)
-        last = max(latest.values(), key=lambda x: (x[0], x[1]))[2]
-        labels = {o["label"] for _, _, o in latest.values()}
-        if len(labels) == 1:
-            return "observed", last["label"], last["basis"], False, False
+        # Every outcome not followed by a later one of its source event stands; two at one second both do (ERRATA).
+        standing = [
+            o for o in counting if not any(p["source"] == o["source"] and _t(p["at"]) > _t(o["at"]) for p in counting)
+        ]
+        if len({o["label"] for o in standing}) == 1:
+            end_at = max(_t(o["at"]) for o in standing)
+            # "action_conditional" sorts before "ground_truth": the weaker basis at the last second
+            basis = min(o["basis"] for o in standing if _t(o["at"]) == end_at)
+            return "observed", standing[0]["label"], basis, False, False
         adj = r.get("adjudication")
         if adj is not None and _t(adj["at"]) <= min(t0 + self.horizon + self.adj, self.cutoff):
             return "observed", adj["label"], kind, True, True  # §1.1: an adjudicated label takes the attempt's basis
