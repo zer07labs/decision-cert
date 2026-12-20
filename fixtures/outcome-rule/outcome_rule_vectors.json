@@ -761,6 +761,198 @@
    }
   },
   {
+   "name": "one_event_same_second_two_labels",
+   "rule": "two labels of one source event received at the same second: neither is later, so both stand and the unit is contested; no tie-break picks one",
+   "decided_at": "2026-09-01T00:00:00Z",
+   "label_horizon_days": 30,
+   "adjudication_days": 10,
+   "read_at": "2026-10-31T00:00:00Z",
+   "outcomes": [
+    {
+     "source_event_id": "e1",
+     "source": "bank",
+     "label": "approve",
+     "settled": true,
+     "event_time": "2026-09-12T23:00:00Z",
+     "received_at": "2026-09-13T00:00:00Z"
+    },
+    {
+     "source_event_id": "e1",
+     "source": "bank",
+     "label": "decline",
+     "settled": true,
+     "event_time": "2026-09-12T23:00:00Z",
+     "received_at": "2026-09-13T00:00:00Z"
+    }
+   ],
+   "adjudication": null,
+   "expect": {
+    "resolution": "missing_as_error",
+    "label": null,
+    "contested": true,
+    "adjudicated": false
+   }
+  },
+  {
+   "name": "one_event_same_second_adjudicated",
+   "rule": "contested by two labels of one source event at the same second: adjudicated like any other contest",
+   "decided_at": "2026-09-01T00:00:00Z",
+   "label_horizon_days": 30,
+   "adjudication_days": 10,
+   "read_at": "2026-10-31T00:00:00Z",
+   "outcomes": [
+    {
+     "source_event_id": "e1",
+     "source": "bank",
+     "label": "approve",
+     "settled": true,
+     "event_time": "2026-09-12T23:00:00Z",
+     "received_at": "2026-09-13T00:00:00Z"
+    },
+    {
+     "source_event_id": "e1",
+     "source": "bank",
+     "label": "decline",
+     "settled": true,
+     "event_time": "2026-09-12T23:00:00Z",
+     "received_at": "2026-09-13T00:00:00Z"
+    }
+   ],
+   "adjudication": {
+    "label": "decline",
+    "received_at": "2026-10-06T00:00:00Z"
+   },
+   "expect": {
+    "resolution": "observed",
+    "label": "decline",
+    "contested": true,
+    "adjudicated": true
+   }
+  },
+  {
+   "name": "one_event_same_second_then_correction",
+   "rule": "a later settled outcome of the source event replaces both labels it reported at the same second",
+   "decided_at": "2026-09-01T00:00:00Z",
+   "label_horizon_days": 30,
+   "adjudication_days": 10,
+   "read_at": "2026-10-31T00:00:00Z",
+   "outcomes": [
+    {
+     "source_event_id": "e1",
+     "source": "bank",
+     "label": "approve",
+     "settled": true,
+     "event_time": "2026-09-12T23:00:00Z",
+     "received_at": "2026-09-13T00:00:00Z"
+    },
+    {
+     "source_event_id": "e1",
+     "source": "bank",
+     "label": "decline",
+     "settled": true,
+     "event_time": "2026-09-12T23:00:00Z",
+     "received_at": "2026-09-13T00:00:00Z"
+    },
+    {
+     "source_event_id": "e1",
+     "source": "bank",
+     "label": "refer",
+     "settled": true,
+     "event_time": "2026-09-20T23:00:00Z",
+     "received_at": "2026-09-21T00:00:00Z"
+    }
+   ],
+   "adjudication": null,
+   "expect": {
+    "resolution": "observed",
+    "label": "refer",
+    "contested": false,
+    "adjudicated": false
+   }
+  },
+  {
+   "name": "corrected_to_two_labels_in_one_second",
+   "rule": "two corrections at the same second replace the earlier label and contest the unit; the earlier one does not return",
+   "decided_at": "2026-09-01T00:00:00Z",
+   "label_horizon_days": 30,
+   "adjudication_days": 10,
+   "read_at": "2026-10-31T00:00:00Z",
+   "outcomes": [
+    {
+     "source_event_id": "e1",
+     "source": "bank",
+     "label": "approve",
+     "settled": true,
+     "event_time": "2026-09-05T23:00:00Z",
+     "received_at": "2026-09-06T00:00:00Z"
+    },
+    {
+     "source_event_id": "e1",
+     "source": "bank",
+     "label": "decline",
+     "settled": true,
+     "event_time": "2026-09-12T23:00:00Z",
+     "received_at": "2026-09-13T00:00:00Z"
+    },
+    {
+     "source_event_id": "e1",
+     "source": "bank",
+     "label": "refer",
+     "settled": true,
+     "event_time": "2026-09-12T23:00:00Z",
+     "received_at": "2026-09-13T00:00:00Z"
+    }
+   ],
+   "adjudication": null,
+   "expect": {
+    "resolution": "missing_as_error",
+    "label": null,
+    "contested": true,
+    "adjudicated": false
+   }
+  },
+  {
+   "name": "one_event_same_second_another_event_agrees_with_one",
+   "rule": "another source event that agrees with one of two labels reported at the same second does not decide between them",
+   "decided_at": "2026-09-01T00:00:00Z",
+   "label_horizon_days": 30,
+   "adjudication_days": 10,
+   "read_at": "2026-10-31T00:00:00Z",
+   "outcomes": [
+    {
+     "source_event_id": "e1",
+     "source": "bank",
+     "label": "approve",
+     "settled": true,
+     "event_time": "2026-09-12T23:00:00Z",
+     "received_at": "2026-09-13T00:00:00Z"
+    },
+    {
+     "source_event_id": "e1",
+     "source": "bank",
+     "label": "decline",
+     "settled": true,
+     "event_time": "2026-09-12T23:00:00Z",
+     "received_at": "2026-09-13T00:00:00Z"
+    },
+    {
+     "source_event_id": "e2",
+     "source": "bureau",
+     "label": "approve",
+     "settled": true,
+     "event_time": "2026-09-05T23:00:00Z",
+     "received_at": "2026-09-06T00:00:00Z"
+    }
+   ],
+   "adjudication": null,
+   "expect": {
+    "resolution": "missing_as_error",
+    "label": null,
+    "contested": true,
+    "adjudicated": false
+   }
+  },
+  {
    "name": "adjudicated",
    "rule": "contested, and the adjudication was received in its period: the adjudicated label",
    "decided_at": "2026-09-01T00:00:00Z",

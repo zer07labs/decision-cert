@@ -115,6 +115,7 @@ class Rule:
     provisional_counts: bool = False
     first_wins: bool = False
     list_order: bool = False
+    tie: str = "all_stand"  # else "last_read" or "first_by_name": one label is picked at equal receipt times
     latest_of_all: bool = False
     ruling_is_final: bool = False
     horizon_inclusive: bool = True
@@ -142,10 +143,20 @@ def _resolve(v: Json, rule: Rule) -> Json:
     counted = [o for o in v["outcomes"] if counts(o)]
     if not rule.list_order:
         counted.sort(key=lambda o: _t(o[rule.time]), reverse=rule.first_wins)
-    latest = {o[rule.group_by]: o["label"] for o in counted}
+    # The sort is stable, so counted[-1] of a group is its newest, and at equal times the last one read.
+    latest: dict[str, set[str]] = {}
+    for key in {o[rule.group_by] for o in counted}:
+        group = [o for o in counted if o[rule.group_by] == key]
+        standing = [o["label"] for o in group if o[rule.time] == group[-1][rule.time]]
+        if rule.list_order or rule.tie == "last_read":
+            standing = standing[-1:]
+        elif rule.tie == "first_by_name":
+            standing = [min(standing)]
+        latest[key] = set(standing)
+    selected = set().union(*latest.values())
     bodies = {(o["source_event_id"], o["label"]) for o in counted}
     changed = len(bodies) > len({o["source_event_id"] for o in counted})
-    contested = len(set(latest.values())) > 1 or (rule.change_is_dispute and changed)
+    contested = len(selected) > 1 or (rule.change_is_dispute and changed)
     adj = v["adjudication"]
     ruled = adj is not None and (_t(adj["received_at"]) <= deadline or rule.late_rulings_count)
     if rule.latest_of_all and counted:
@@ -154,7 +165,7 @@ def _resolve(v: Json, rule: Rule) -> Json:
         return {"resolution": "observed", "label": adj["label"], "contested": True, "adjudicated": True}
     if contested or not counted:
         return {"resolution": "missing_as_error", "label": None, "contested": contested, "adjudicated": False}
-    return {"resolution": "observed", "label": counted[-1]["label"], "contested": False, "adjudicated": False}
+    return {"resolution": "observed", "label": selected.pop(), "contested": False, "adjudicated": False}
 
 
 def _failed(rule: Rule) -> set[str]:
@@ -179,6 +190,14 @@ MISREADINGS: dict[str, tuple[Json, set[str]]] = {
     "a provisional outcome counts": ({"provisional_counts": True}, {"provisional_only", "provisional_after_settled"}),
     "the first label wins": ({"first_wins": True}, {"correction"}),
     "the order read decides": ({"list_order": True}, {"correction", "correction_listed_first"}),
+    "the order read breaks a tie within one source event": (
+        {"tie": "last_read"},
+        {"one_event_same_second_two_labels", "one_event_same_second_adjudicated"},
+    ),
+    "a fixed order of the labels breaks a tie within one source event": (
+        {"tie": "first_by_name"},
+        {"one_event_same_second_two_labels", "corrected_to_two_labels_in_one_second"},
+    ),
     "the latest label of any source event wins": ({"latest_of_all": True}, {"two_events_disagree"}),
     "an adjudication is used with no contest left": (
         {"ruling_is_final": True},
@@ -195,6 +214,32 @@ MISREADINGS: dict[str, tuple[Json, set[str]]] = {
 def test_each_misreading_fails_its_vectors(name: str) -> None:
     change, caught_by = MISREADINGS[name]
     assert caught_by <= _failed(replace(Rule(), **change))
+
+
+@pytest.mark.parametrize("bases", [("ground_truth", "action_conditional"), ("action_conditional", "ground_truth")])
+@pytest.mark.parametrize("events", [("e1", "e1"), ("e1", "e2")])
+def test_the_weaker_basis_is_reported_at_equal_times_in_either_order(
+    bases: tuple[str, str], events: tuple[str, str]
+) -> None:
+    """Two outcomes that agree at the same second, with different bases (possible only under exploration)."""
+    at = "2026-09-06T00:00:00Z"
+    outcomes = [
+        {"label": "approve", "at": at, "source": e, "settled": True, "basis": b}
+        for e, b in zip(events, bases, strict=True)
+    ]
+    attempt, (record,) = _attempt(VECTORS[0])
+    attempt["basis"] = "exploration"
+    record["outcomes"] = outcomes
+
+    unit = sq.Unit.__new__(sq.Unit)
+    unit.key = "u"
+    horizon = _t(record["decided_at"]) + dt.timedelta(days=attempt["label_horizon_days"])
+    sq._label(attempt, unit, record, horizon)
+    assert (unit.resolution, unit.label, unit.label_basis) == ("observed", "approve", "action_conditional")
+
+    counter = independent_counter._Counter(attempt, [])
+    record["_t"] = independent_counter._t(record["decided_at"])
+    assert counter._label(record, "approve")[:3] == ("observed", "approve", "action_conditional")
 
 
 def test_vector_names_are_unique() -> None:
