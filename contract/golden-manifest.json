@@ -53,6 +53,15 @@
           "fixtures/v1.7-promotion/PROMOTION.sha256"
         ]
       }
+    },
+    {
+      "name": "outcome_rule_vectors",
+      "sha256": "6127b4b472486a9ef4e68cc40b0e7ccd3d52a0fb6db3c30477aa7409d516e826",
+      "copies": {
+        "decision-cert": [
+          "fixtures/outcome-rule/outcome_rule_vectors.json"
+        ]
+      }
     }
   ]
 }
