@@ -3,7 +3,10 @@
 All notable changes to this repository. The spec (`decision-certificate.v1`, `v1.1`, `v1.2`, `v1.3`, `v1.4`, `v1.5`, `v1.6` and `v1.7`, all
 frozen) is versioned separately; this log covers the crate, the verifiers, the fixtures and the docs.
 
-## Unreleased
+## 0.11.1 — unreleased (tag `v0.11.1` on the merge commit)
+
+An issuer correction and replay vectors; no spec, schema, verifier, verdict or existing fixture change from 0.11.0.
+Issuers that count same-second labels should move to 0.11.1, so their counts match spec v1.6 §1.1 as corrected.
 
 - **Outcome-rule vectors** `fixtures/outcome-rule/outcome_rule_vectors.json`: language-neutral replay vectors of spec
   v1.6 §1.1's label-resolution contract (duplicates, reordering, provisional outcomes, corrections, disagreeing source
@@ -13,6 +16,8 @@ frozen) is versioned separately; this log covers the crate, the verifiers, the f
   event at its latest receipt second contest the unit. The reference counter let the last record read decide; it and the
   independent counter no longer depend on the order of the outcomes. Five vectors added. Every other count, and every
   verifier, is unchanged.
+- **Dependencies**: `serde_json` 1.0.157 and `serde` 1.0.230 in the lockfiles (RUSTSEC-2026-0649 and 0650; the yanked
+  `serde` 1.0.229 is gone).
 
 ## 0.11.0 — 2026-12-04 (tag `v0.11.0`)
 
