@@ -8,15 +8,18 @@ the lists below say so too. TheRules shows that each rule finds what it is for. 
 golden-dispatch.yml. Offline: nothing here asks GitHub. scripts/test_release.py holds the rules of the release."""
 
 import copy
+import hashlib
 import os
 import re
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
 import yaml
 
-WORKFLOWS = Path(__file__).resolve().parent.parent / ".github/workflows"
+ROOT = Path(__file__).resolve().parent.parent
+WORKFLOWS = ROOT / ".github/workflows"
 FILES = {p.name: yaml.safe_load(p.read_text()) for p in sorted(WORKFLOWS.glob("*.y*ml"))}
 MINT = "actions/create-github-app-token"
 BOT_KEY = "SEAM_BOT_PRIVATE_KEY"
@@ -43,16 +46,24 @@ ENVIRONMENTS = {
     "release.yml ask": "cloudsmith-read",
     **{f"release.yml {job}": "cloudsmith" for job in ("cargo", "python", "npm")},
 }
-# The actions that a workflow with a secret may use, in any job, and the setting that turns off an action's cache.
+# The actions that a workflow with a secret may use, in any job, each at one commit, and the setting that turns off an
+# action's cache. A new version of an action is a decision, made here too.
 ACTIONS = {
-    "actions/checkout": None,
-    "actions/download-artifact": None,
-    "actions/setup-node": "package-manager-cache",
-    "actions/upload-artifact": None,
-    "astral-sh/setup-uv": "enable-cache",
-    "dtolnay/rust-toolchain": None,
-    "taiki-e/install-action": None,
-    MINT: None,
+    "actions/checkout@11d5960a326750d5838078e36cf38b85af677262": None,  # v4.4.0
+    "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093": None,  # v4.3.0
+    "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": "package-manager-cache",  # v7.1.0
+    "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02": None,  # v4.6.2
+    "astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e": "enable-cache",  # v6.8.0
+    "dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31": None,  # master
+    "taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037": None,  # v2.91.10
+    f"{MINT}@64ab729a6294000f5aa4a4bc0b73d1f32bc45510": None,  # v3.3.0
+}
+# The files in scripts/ that a job with a secret names, by SHA-256: a change to one is a decision, made here too.
+#     shasum -a 256 scripts/cloudsmith.py scripts/tag_unmoved.sh scripts/twine.txt
+SCRIPTS = {
+    "scripts/cloudsmith.py": "5f575c91fb62a76163f7cf96b2e68e2d0109b844e723d26c0d1120677256325b",
+    "scripts/tag_unmoved.sh": "8dc40aba5ab10489e984e5544821661c5b3aa2b6df25f05fc3a7f13c4ca54240",
+    "scripts/twine.txt": "d0c51ef63fbd22e626fe055bb34c19d4d0656a64035a99c09c82fd863aa955d7",
 }
 # What runs once the token exists, word for word: a new command there is a decision, made here too.
 AFTER_THE_TOKEN = r"""
@@ -155,11 +166,9 @@ def faults(files: dict) -> list[str]:
             at = f"{where}, step {number}"
             mint = action(step) == MINT
             if step.get("uses") and file in with_secret:
-                if action(step) not in ACTIONS:
-                    found.append(f"{at}: {action(step)} is not on the list of actions beside a secret")
-                if not re.search(r"@[0-9a-f]{40}$", step["uses"]):
-                    found.append(f"{at}: the action is not pinned to a commit")
-                off = ACTIONS.get(action(step))
+                if step["uses"] not in ACTIONS:
+                    found.append(f"{at}: {step['uses']} is not on the list of actions beside a secret")
+                off = ACTIONS.get(step["uses"])
                 if (off and inputs(step).get(off) is not False) or "cache" in inputs(step):
                     found.append(f"{at}: the action keeps a cache")
             if names(step) and step.get("uses") and not mint:
@@ -185,6 +194,25 @@ class OurWorkflows(unittest.TestCase):
 
     def test_each_secret_stands_only_in_the_steps_on_the_list(self) -> None:
         self.assertEqual(holders(FILES), HOLDERS)
+
+    def test_the_scripts_beside_a_secret_are_the_ones_on_the_list(self) -> None:
+        run = "\n".join(s.get("run", "") for _, _, body in jobs(FILES) if names(body) for s in body["steps"])
+        self.assertEqual(set(re.findall(r"scripts/[\w./-]+", run)), set(SCRIPTS))
+        self.assertEqual({f: hashlib.sha256((ROOT / f).read_bytes()).hexdigest() for f in SCRIPTS}, SCRIPTS)
+
+    def test_no_file_here_stands_in_for_a_module_of_python(self) -> None:
+        """`python3 scripts/x.py` looks for each import in scripts/ first, and `python3 -` in the current folder."""
+        for folder in (ROOT, ROOT / "scripts"):
+            self.assertEqual({p.name.split(".")[0] for p in folder.iterdir()} & sys.stdlib_module_names, set(), folder)
+
+    def test_no_file_here_sets_up_cargo_or_npm(self) -> None:
+        """Both read such a file from the folder they run in, cargo and rustup also from the folders above it."""
+        found = [
+            p
+            for name in (".cargo", ".npmrc", "rust-toolchain*")
+            for p in (*ROOT.glob(name), *ROOT.glob(f"rust/{name}"))
+        ]
+        self.assertEqual(found, [])
 
     def test_each_job_with_a_secret_runs_in_its_environment(self) -> None:
         named = {where: body["environment"] for _, where, body in jobs(FILES) if "environment" in body}
@@ -268,7 +296,7 @@ class TheRules(unittest.TestCase):
 
     def test_a_token_that_forgets_one_is_found(self) -> None:
         good = {
-            "uses": f"{MINT}@{'a' * 40}",
+            "uses": next(a for a in ACTIONS if a.startswith(MINT)),
             "with": {
                 "app-id": "${{ secrets.SEAM_BOT_APP_ID }}",
                 "private-key": "${{ secrets.SEAM_BOT_PRIVATE_KEY }}",
@@ -282,7 +310,7 @@ class TheRules(unittest.TestCase):
             "names no repository": lambda s: s["with"].pop("repositories"),
             "neither read nor write": lambda s: s["with"].update({"Permission-Contents": "admin"}),
             "permission is neither": lambda s: s["with"].update({"permission-contents": ""}),
-            "not pinned": lambda s: s.update(uses=f"{MINT}@v3"),
+            "not on the list": lambda s: s.update(uses=f"{MINT}@v3"),
             "only into private-key": lambda s: s.update(env={"K": "${{ secrets.seam_bot_private_key }}"}),
             "goes only into": lambda s: s["with"].update({"app-id": "${{ secrets.SEAM_BOT_PRIVATE_KEY }}"}),
         }.items():
@@ -295,7 +323,7 @@ class TheRules(unittest.TestCase):
         self.check("at the top", self.found(top={"env": key}))
         self.check("on the job", self.found(job={"env": key}))
         self.check("calls another workflow", self.found(job={"uses": "a/b/.github/workflows/c.yml@v1"}))
-        self.check("to an action", self.found({"uses": f"actions/checkout@{'a' * 40}", "with": key}))
+        self.check("to an action", self.found({"uses": next(iter(ACTIONS)), "with": key}))
         self.check("the App's key", self.found({"run": "x", "env": {"K": "${{ secrets.SEAM_BOT_PRIVATE_KEY }}"}}))
 
     def test_a_secret_without_an_environment_or_on_another_event_is_found(self) -> None:
@@ -312,13 +340,16 @@ class TheRules(unittest.TestCase):
         self.check("may do more", self.found(top={"permissions": None}))
         self.check("changes the rights", self.found(job={"permissions": {"id-token": "write"}}))
 
-    def test_an_action_beside_a_secret_is_on_the_list_pinned_and_without_a_cache(self) -> None:
-        pin = "a" * 40
+    def test_an_action_beside_a_secret_is_on_the_list_and_without_a_cache(self) -> None:
+        for use in ACTIONS:
+            self.assertRegex(use, r"^[\w-]+/[\w-]+@[0-9a-f]{40}$")
+        uv, node = (next(a for a in ACTIONS if a.startswith(name)) for name in ("astral-sh/", "actions/setup-node"))
         for words, step in {
-            "not on the list": {"uses": f"someone/checkout@{pin}"},
-            "not pinned": {"uses": "actions/checkout@v4"},
-            "keeps a cache": {"uses": f"astral-sh/setup-uv@{pin}"},
-            "a cache": {"uses": f"actions/setup-node@{pin}", "with": {"package-manager-cache": False, "cache": "npm"}},
+            "not on the list": {"uses": "someone/checkout@11d5960a326750d5838078e36cf38b85af677262"},
+            "@v4 is not on the list": {"uses": "actions/checkout@v4"},
+            "aaaa is not on the list": {"uses": f"actions/checkout@{'a' * 40}"},
+            "keeps a cache": {"uses": uv},
+            "a cache": {"uses": node, "with": {"package-manager-cache": False, "cache": "npm"}},
         }.items():
             beside = {"environment": "one", "steps": [{"run": "x", "env": {"K": "${{ secrets.ONE }}"}}]}
             new = {True: "push", "permissions": {"contents": "read"}, "jobs": {"j": {"steps": [step]}, "k": beside}}
