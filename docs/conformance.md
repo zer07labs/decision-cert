@@ -3,20 +3,24 @@
 A verifier of decision certificates (`decision-certificate.v1` to `v1.7`) in any language
 conforms when it agrees with the reference verifier, the Rust crate in [`rust/`](../rust/), on every
 file in [`fixtures/`](../fixtures/) and its per-version sets, [`fixtures/v1.1/`](../fixtures/v1.1/)
-to [`fixtures/v1.5/`](../fixtures/v1.5/). A verifier may support fewer specs: it then rejects the
-others as unknown, and runs only their sets' files that name its specs. The
+to [`fixtures/v1.7/`](../fixtures/v1.7/). A verifier may support fewer specs: it then rejects the
+others as unknown, and runs only their sets' files that name its specs. The v1.6 and v1.7 sets are for verifiers
+that support those specs. The
 Python verifier in [`python/`](../python/) is held to the same test. Where a verifier and the crate
 disagree, the verifier is wrong, unless an entry in [`spec/ERRATA.md`](../spec/ERRATA.md) says
 otherwise.
 
 ## 1. Pin the fixtures
 
-Copy `fixtures/` with `fixtures/FIXTURES.sha256` (and `v1.1/` to `v1.5/` with theirs) and record the
-commit you copied from. Check the copy before every run:
+Copy `fixtures/` with `fixtures/FIXTURES.sha256` (`v1.1/` to `v1.7/` with theirs, and
+`v1.7-promotion/` with `PROMOTION.sha256`) and record the commit you copied from. Check the copy before every run:
 
 ```bash
-cd fixtures && sha256sum --strict -c FIXTURES.sha256
-for v in v1.1 v1.2 v1.3 v1.4 v1.5; do (cd "$v" && sha256sum --strict -c FIXTURES.sha256) || exit 1; done
+set -e
+cd fixtures
+sha256sum --strict -c FIXTURES.sha256
+for v in v1.1 v1.2 v1.3 v1.4 v1.5 v1.6 v1.7; do (cd "$v" && sha256sum --strict -c FIXTURES.sha256) || exit 1; done
+(cd v1.7-promotion && sha256sum --strict -c PROMOTION.sha256)
 ```
 
 The manifest is the anchor: two verifiers that pass the same manifest were tested on the same bytes.
@@ -64,7 +68,8 @@ keys, in both the crate and the Python verifier. `verify(cert, keys)` keeps its 
 v1.4 and refuses a v1.5 certificate. In the v1.5 set, `valid_earlier_spec_under_operator_key` is a
 v1.4 certificate with a flat key map, verified under an expected tenant.
 
-`fixtures/mutations/schema_invalid.json` is `{keys, cases}` (in v1.5, `{tenant, keys, cases}`), each case a signed certificate the
+`fixtures/mutations/schema_invalid.json` is `{keys, cases}` (in v1.5, `{tenant, keys, cases}`; in v1.6 and
+v1.7, `{tenant, flow, env, keys, cases}`), each case a signed certificate the
 schema rejects with the `path` and `edit` that broke it. A conforming verifier rejects every case.
 
 Parse the JSON as the reference does: no `NaN` or `Infinity`, no lone surrogates, and integer
