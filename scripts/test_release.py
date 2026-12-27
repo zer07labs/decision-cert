@@ -59,6 +59,14 @@ python3 scripts/cloudsmith.py stored npm "$v" "packages/decision-cert-$v.tgz"
 """,
 }
 
+# A command that uploads a package, and where it must go. No other tool may upload one.
+CLOUDSMITH = {
+    r"\bcargo\b[^\n;|&]*\bpublish\b": r"--registry zer07labs(?![\w-])",
+    r"\btwine\b[^\n;|&]*\bupload\b": r"--repository-url https://python\.cloudsmith\.io/zer07labs/internal/(?=\s)",
+    r"\bnpm\b[^\n;|&]*\bpublish\b": r"--registry https://npm\.cloudsmith\.io/zer07labs/internal/(?=\s)",
+}
+OTHERS = r"\b(uv|flit|poetry|hatch|pdm|maturin|pnpm|yarn|bun|wasm-pack)\b[^\n;|&]*\bpublish\b"
+
 
 def upload_step(kind: str) -> dict:
     return next(s for s in RELEASE["jobs"][kind]["steps"] if s.get("id") == "upload")
@@ -73,20 +81,14 @@ def steps():
 
 class Rules(unittest.TestCase):
     def test_no_step_uploads_anywhere_but_to_cloudsmith(self) -> None:
-        cloudsmith = {
-            r"\bcargo\b[^\n;|&]*\bpublish\b": r"--registry zer07labs(?![\w-])",
-            r"\btwine\b[^\n;|&]*\bupload\b": r"--repository-url https://python\.cloudsmith\.io/zer07labs/internal/(?=\s)",
-            r"\bnpm\b[^\n;|&]*\bpublish\b": r"--registry https://npm\.cloudsmith\.io/zer07labs/internal/(?=\s)",
-        }
-        others = r"\b(uv|flit|poetry|hatch|pdm|maturin|pnpm|yarn|bun|wasm-pack)\b[^\n;|&]*\bpublish\b"
         seen = 0
         for where, step in steps():
             with self.subTest(where):
                 self.assertNotRegex(step.get("uses", ""), r"(?i)publish|release-plz|semantic-release")
                 run = step.get("run", "").replace("\\\n", " ")
-                self.assertNotRegex(run, others)
+                self.assertNotRegex(run, OTHERS)
                 for line in run.splitlines():
-                    for command, target in cloudsmith.items():
+                    for command, target in CLOUDSMITH.items():
                         if re.search(command, line):
                             self.assertRegex(line, target)
                             seen += 1
@@ -98,9 +100,10 @@ class Rules(unittest.TestCase):
         }
         self.assertIn(ROOT / "wasm/build.sh", scripts)
         for script in scripts:
-            text = script.read_text().replace("\\\n", " ")
-            self.assertNotRegex(text, r"\b(cargo|npm|uv|\w+)\b[^\n;|&]*\s(publish|upload)\s+[-./\"'$]", script)
-            self.assertNotRegex(text, r"upload\.pypi\.org|registry\.npmjs\.org", script)
+            code = re.sub(r"(?m)^\s*#.*$", "", script.read_text()).replace("\\\n", " ")
+            for command in (*CLOUDSMITH, OTHERS):
+                self.assertNotRegex(code, command, script)
+            self.assertNotRegex(code, r"upload\.pypi\.org|registry\.npmjs\.org", script)
 
     def test_the_steps_that_hold_the_key_run_these_commands_and_no_others(self) -> None:
         for kind in KINDS:
@@ -115,13 +118,16 @@ class Rules(unittest.TestCase):
     def test_the_key_is_in_the_upload_steps_and_nowhere_else(self) -> None:
         for name, workflow in WORKFLOWS.items():
             text = (ROOT / ".github/workflows" / name).read_text()
-            count = len(KINDS) if name == "release.yml" else 0
-            self.assertEqual((text.count("CLOUDSMITH_PUBLISH_API_KEY }}"), text.count(SECRET)), (count, count), name)
+            if name != "release.yml":
+                self.assertNotRegex(
+                    text, r"(?i)CLOUDSMITH_PUBLISH_API_KEY|environment:.*cloudsmith|name: *cloudsmith", name
+                )
             # Every secret is named: none by inherit, by index or all at once.
             self.assertNotRegex(text, r"secrets:|secrets\s*[\[)]", name)
             for job, body in workflow["jobs"].items():
                 self.assertNotIn("uses", body, f"{name}: {job} calls another workflow, which these tests don't read")
-        self.assertEqual((ROOT / ".github/workflows/release.yml").read_text().count("secrets."), len(KINDS))
+        release = (ROOT / ".github/workflows/release.yml").read_text()
+        self.assertEqual((release.count("secrets."), release.count(SECRET)), (len(KINDS), len(KINDS)))
         for kind in KINDS:
             job = RELEASE["jobs"][kind]
             self.assertEqual(upload_step(kind)["env"]["CLOUDSMITH_API_KEY"], SECRET)
