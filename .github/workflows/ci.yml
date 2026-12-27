@@ -15,6 +15,23 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    # Does this change need the build jobs? A pull request that only edits or adds documents (docs/**/*.md) does not:
+    # they are skipped, and a skipped job counts as passed for a required check. Every build job runs unless this
+    # job says `false`, so also when it fails. The rules: scripts/ci_changes.py.
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.filter.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: the filter's rules, and how this workflow uses it
+        run: python3 scripts/test_ci_changes.py -v
+      - id: filter
+        run: python3 scripts/ci_changes.py
+
   wording:
     # A certificate describes a measured process and never promises an outcome. Fail on any promise
     # word in the public docs, except the sentences that say a certificate never guarantees one.
@@ -40,7 +57,8 @@ jobs:
         run: python3 scripts/no_plan_files.py
 
   rust:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 20
     defaults:
@@ -48,6 +66,7 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@v4
+      - run: python3 "$GITHUB_WORKSPACE/scripts/ci_changes.py" lock
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100.1"
@@ -88,11 +107,13 @@ jobs:
     # then every fixture set (v1 to v1.5 with their mutations, and inclusion-v1) run through it in Node
     # and compared with the verdicts the Rust tests expect. The Rust crate is the oracle. The versions
     # here are the release workflow's build job's; change them together.
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - run: python3 "$GITHUB_WORKSPACE/scripts/ci_changes.py" lock
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100.0"
@@ -156,11 +177,13 @@ jobs:
     # Release readiness without publishing: the crate packages, the docs build without warnings, the
     # Python sdist and wheel build and pass metadata checks, both packages carry the repository LICENSE,
     # and the release workflow's upload steps run against a local stand-in for the registry.
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - run: python3 "$GITHUB_WORKSPACE/scripts/ci_changes.py" lock
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100.1"
@@ -287,7 +310,8 @@ jobs:
     # its go.mod and go.sum): the log signature and witness cosignatures of every checkpoint the manifest
     # accepts, and the library's refusal, with the same error name, of every signature case it refuses.
     # Informational: a disagreement is reported, never fixed by changing the spec or the fixtures.
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 10
     continue-on-error: true
@@ -299,6 +323,7 @@ jobs:
       GOFLAGS: -mod=readonly
     steps:
       - uses: actions/checkout@v4
+      - run: python3 "$GITHUB_WORKSPACE/scripts/ci_changes.py" lock
       - uses: actions/setup-go@v5.5.0
         with:
           go-version: "1.27.2"
@@ -315,7 +340,8 @@ jobs:
     # The Python verifier: lint, types, the shared fixture loop, the differential test against the
     # Rust crate (needs cargo), the reference log and witness end to end through both CLIs, and the
     # generator check that the negative fixtures are current.
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 20
     defaults:
@@ -323,6 +349,7 @@ jobs:
         working-directory: python
     steps:
       - uses: actions/checkout@v4
+      - run: python3 "$GITHUB_WORKSPACE/scripts/ci_changes.py" lock
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100.1"
@@ -367,11 +394,13 @@ jobs:
 
   demos:
     # Every demo file is hash-listed, and both verifiers accept every demo certificate.
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - run: python3 "$GITHUB_WORKSPACE/scripts/ci_changes.py" lock
       - name: the manifest lists every demo file, and every hash matches
         working-directory: demo
         run: |
@@ -404,11 +433,13 @@ jobs:
   quickstart:
     # Runs the README's quickstart line with the published package. On a pull request the URLs point
     # at the PR's head commit instead of main, since the files may not be on main yet.
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - run: python3 "$GITHUB_WORKSPACE/scripts/ci_changes.py" lock
       - uses: astral-sh/setup-uv@v6
       - name: the documented line exits 0
         env:
