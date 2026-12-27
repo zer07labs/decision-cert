@@ -63,7 +63,15 @@ class NoPlanFiles(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout), (0, f"{len(ACCEPTED)} files, none is a plan or log file\n"), r.stderr)
 
     def test_nothing_to_check_is_an_error(self) -> None:
-        self.assertNotIn(run().returncode, (0, 1))
+        r = run()
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("no tracked files to check", r.stderr)
+
+    def test_a_folder_that_is_no_repository_is_an_error(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            r = subprocess.run([sys.executable, str(CHECK), d], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("not a git repository", r.stderr)
 
 
 if __name__ == "__main__":

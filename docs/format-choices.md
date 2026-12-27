@@ -73,7 +73,7 @@ comments cite. The specs cite them in a file `DECISIONS.md`, which this page rep
 
 - **V16-23. The null is about an average.** "Every unit's error is at least alpha" is refuted by one easy unit, so
   rejecting it says little. The null is now the class's average conditional error over its tested units up to the stop.
-  The estimate is of the attempt's own average, not of a population rate.
+  The estimand is the attempt's own average, not a population rate.
 - **V16-24. Outcomes count by receipt time.** A back-dated outcome could otherwise choose a label. A unit whose outcome
   could be known before the attempt is an error, counted and limited.
 - **V16-25. Unsealed and lost draws are errors.** Otherwise a unit could be removed after its draw was seen.
