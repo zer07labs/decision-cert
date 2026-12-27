@@ -67,7 +67,7 @@ def main() -> None:
     try:
         build, why = needs_build()
     except Exception as e:
-        build, why = True, f"could not judge the change: {e!r}"
+        build, why = True, f"::warning::could not judge the change, so everything runs: {e!r}"
     print(f"{why}\nbuild={str(build).lower()}")
     if out := os.environ.get("GITHUB_OUTPUT"):
         with open(out, "a") as f:

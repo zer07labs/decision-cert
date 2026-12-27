@@ -72,8 +72,9 @@ def build(change: dict[str, str | None], *, event: str = "pull_request", merge: 
 
 class Filter(unittest.TestCase):
     def test_docs_only(self) -> None:
+        """OPS-1 docs-only: a pull request that only edits or adds docs/**/*.md starts no build"""
         for change in ({"docs/a.md": "2\n"}, {"docs/design/b.md": "2\n"}, {"docs/a.md": "2\n", "docs/x/new ü.md": "n\n"}):
-            with self.subTest(f"OPS-1 docs-only: {sorted(change)} starts no build"):
+            with self.subTest(sorted(change)):
                 self.assertEqual(build(change), "build=false\n")
 
     def test_anything_else_builds(self) -> None:
@@ -93,12 +94,31 @@ class Filter(unittest.TestCase):
         self.assertEqual(build({"docs/a.md": None}), "build=true\n")
         self.assertEqual(build({"docs/a.md": None, "docs/c.md": "a\n"}), "build=true\n")
 
+    def test_a_link_or_an_executable_document_builds(self) -> None:
+        for how in ("link", "executable"):
+            with self.subTest(how), tempfile.TemporaryDirectory() as d:
+                git(d, "init", "-q", "-b", "main")
+                write(d, BASE)
+                git(d, "commit", "-qm", "base")
+                git(d, "switch", "-qc", "pr")
+                if how == "link":
+                    Path(d, "docs/new.md").symlink_to("../rust/lib.rs")
+                else:
+                    Path(d, "docs/a.md").chmod(0o755)
+                git(d, "add", "-A")
+                git(d, "commit", "-qm", how)
+                git(d, "switch", "-q", "main")
+                git(d, "merge", "-q", "--no-ff", "-m", "merge", "pr")
+                r = run(d, GITHUB_EVENT_NAME="pull_request")
+                self.assertEqual(r.stdout.splitlines()[-1], "build=true", r.stdout)
+
     def test_what_it_cannot_judge_builds(self) -> None:
         self.assertEqual(build({}), "build=true\n", "an empty list")
         self.assertEqual(build({"docs/a.md": "2\n"}, merge=False), "build=true\n", "HEAD is no merge commit")
         with tempfile.TemporaryDirectory() as d:
             r = run(d, GITHUB_EVENT_NAME="pull_request")
             self.assertEqual((r.returncode, r.stdout.splitlines()[-1]), (0, "build=true"), "no repository")
+            self.assertTrue(r.stdout.startswith("::warning::"), r.stdout)
 
     def test_only_a_pull_request_is_filtered(self) -> None:
         for event in ("push", "workflow_dispatch", "merge_group", ""):
@@ -111,7 +131,7 @@ class Lock(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             git(d, "init", "-q")
             write(d, BASE)
-            r = run(d, "lock", reads="docs/read.md")
+            r = run(str(Path(d, "rust")), "lock", reads="docs/read.md")  # some jobs start in a subfolder
             self.assertEqual(r.returncode, 0, r.stderr)
             for name in ("docs/a.md", "docs/design/b.md"):
                 with self.assertRaises(PermissionError):
@@ -157,7 +177,8 @@ class Workflow(unittest.TestCase):
         job = self.jobs["changes"]
         self.assertIn("build: ${{ steps.filter.outputs.build }}", job)
         self.assertIn("fetch-depth: 2", job)
-        self.assertLess(job.index("scripts/test_ci_changes.py"), job.index("run: python3 scripts/ci_changes.py\n"))
+        step = "      - id: filter\n        run: python3 scripts/ci_changes.py\n"
+        self.assertLess(job.index("scripts/test_ci_changes.py"), job.index(step))
 
 
 if __name__ == "__main__":
