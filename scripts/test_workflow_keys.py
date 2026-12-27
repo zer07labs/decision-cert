@@ -200,9 +200,19 @@ class OurWorkflows(unittest.TestCase):
         self.assertEqual(set(re.findall(r"scripts/[\w./-]+", run)), set(SCRIPTS))
         self.assertEqual({f: hashlib.sha256((ROOT / f).read_bytes()).hexdigest() for f in SCRIPTS}, SCRIPTS)
 
-    def test_no_file_in_scripts_stands_in_for_a_module_of_python(self) -> None:
-        """`python3 scripts/x.py` looks for each import in scripts/ first."""
-        self.assertEqual({p.name.split(".")[0] for p in (ROOT / "scripts").iterdir()} & sys.stdlib_module_names, set())
+    def test_no_file_here_stands_in_for_a_module_of_python(self) -> None:
+        """`python3 scripts/x.py` looks for each import in scripts/ first, and `python3 -` in the current folder."""
+        for folder in (ROOT, ROOT / "scripts"):
+            self.assertEqual({p.name.split(".")[0] for p in folder.iterdir()} & sys.stdlib_module_names, set(), folder)
+
+    def test_no_file_here_sets_up_cargo_or_npm(self) -> None:
+        """Both read such a file from the folder they run in, cargo and rustup also from the folders above it."""
+        found = [
+            p
+            for name in (".cargo", ".npmrc", "rust-toolchain*")
+            for p in (*ROOT.glob(name), *ROOT.glob(f"rust/{name}"))
+        ]
+        self.assertEqual(found, [])
 
     def test_each_job_with_a_secret_runs_in_its_environment(self) -> None:
         named = {where: body["environment"] for _, where, body in jobs(FILES) if "environment" in body}
