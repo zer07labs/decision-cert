@@ -135,10 +135,10 @@ def faults(files: dict) -> list[str]:
         if workflow.get("permissions") != {"contents": "read"}:
             found.append(f"{file}: the workflow's own token may do more than read this repository")
     with_secret = {file for file, _, body in jobs(files) if names(body)}
-    for file in sorted(with_secret):
+    for file in sorted(with_secret | {file for file, _, body in jobs(files) if body.get("environment")}):
         on = files[file].get(True)  # YAML reads the key `on` as true
         if {on} - EVENTS if isinstance(on, str) else set(on or ["none"]) - EVENTS:
-            found.append(f"{file}: a workflow with a secret starts on another event than {sorted(EVENTS)}")
+            found.append(f"{file}: a workflow with a secret or an environment starts on another event than {sorted(EVENTS)}")
     for file, where, body in jobs(files):
         if "uses" in body or "secrets" in body:
             found.append(f"{where}: calls another workflow, which this test does not read")
@@ -279,6 +279,7 @@ class TheRules(unittest.TestCase):
             self.assertEqual(self.found(step, top={True: on}), [])
         for on in ("pull_request", ["push", "merge_group"], {"pull_request_target": None}, None):
             self.check("starts on another event", self.found(step, top={True: on}))
+        self.check("starts on another event", self.found(top={True: "merge_group"}))  # an environment, no secret
         self.check("names no environment", self.found(step, job={"environment": None}))
 
     def test_a_token_of_the_workflow_that_writes_is_found(self) -> None:
