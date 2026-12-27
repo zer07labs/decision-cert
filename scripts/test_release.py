@@ -70,11 +70,38 @@ npm publish --ignore-scripts --userconfig "$RUNNER_TEMP/npmrc" --registry https:
 python3 scripts/cloudsmith.py stored npm "$v" "packages/decision-cert-$v.tgz"
 """,
 }
-# What stands before that step in its job: the actions, and the first command of each other step.
+# The other settings of those steps.
+KEY_ENV = {
+    "ask": {"TARGET": "${{ inputs.target || 'all' }}"},
+    "cargo": {
+        "CARGO_REGISTRIES_ZER07LABS_INDEX": "sparse+https://cargo.cloudsmith.io/zer07labs/internal/",
+        "CARGO_REGISTRIES_ZER07LABS_CREDENTIAL_PROVIDER": "cargo:token",
+    },
+    "python": {},
+    "npm": {},
+}
+# What stands before that step in its job: each action, and the commands of each other step, word for word.
 BEFORE = {
     "ask": ["actions/checkout", "actions/download-artifact"],
-    "cargo": ["actions/checkout", "dtolnay/rust-toolchain", "actions/download-artifact", "(cd rust && cargo package"],
-    "python": ["actions/checkout", "astral-sh/setup-uv", "actions/download-artifact", "uv venv -q --python 3.12"],
+    "cargo": [
+        "actions/checkout",
+        "dtolnay/rust-toolchain",
+        "actions/download-artifact",
+        r"""
+(cd rust && cargo package --locked --no-verify)
+cmp "rust/target/package/decision-cert-${GITHUB_REF_NAME#v}.crate" "packages/decision-cert-${GITHUB_REF_NAME#v}.crate"
+""",
+    ],
+    "python": [
+        "actions/checkout",
+        "astral-sh/setup-uv",
+        "actions/download-artifact",
+        r"""
+uv venv -q --python 3.12 "$RUNNER_TEMP/twine"
+uv pip install -q --python "$RUNNER_TEMP/twine" --require-hashes --only-binary :all: -r scripts/twine.txt
+echo "$RUNNER_TEMP/twine/bin" >> "$GITHUB_PATH"
+""",
+    ],
     "npm": ["actions/checkout", "actions/setup-node", "actions/download-artifact"],
 }
 # A command that uploads a package, and where it must go. No other tool may upload one.
@@ -129,17 +156,22 @@ class Rules(unittest.TestCase):
 
     def test_the_steps_that_hold_the_key_run_these_commands_and_no_others(self) -> None:
         for job in KEY_JOBS:
-            self.assertEqual(key_step(job)["run"], KEY_STEP[job].lstrip("\n"))
+            step = key_step(job)
+            self.assertEqual(step["run"], KEY_STEP[job].lstrip("\n"))
+            self.assertEqual(step["env"], {"CLOUDSMITH_API_KEY": SECRET} | KEY_ENV[job])
+            self.assertEqual(set(step), {"name", "id", "env", "run"}, job)
 
     def test_only_known_steps_stand_before_the_key(self) -> None:
-        self.assertNotIn("env", RELEASE)
+        self.assertEqual(set(RELEASE), {"name", True, "concurrency", "permissions", "jobs"})  # no env, no defaults
+        self.assertEqual(RELEASE["permissions"], {"contents": "read"})
         for job in KEY_JOBS:
             body = RELEASE["jobs"][job]
-            before = [s.get("uses", s.get("run", "")) for s in body["steps"][:-1]]
-            self.assertEqual(len(before), len(BEFORE[job]), job)
-            for step, start in zip(before, BEFORE[job], strict=True):
-                self.assertTrue(step.startswith(start), f"{job}: {step}")
             self.assertEqual(set(body) - {"if"}, {"needs", "runs-on", "timeout-minutes", "environment", "steps"}, job)
+            before = []
+            for step in body["steps"][:-1]:
+                self.assertIn(set(step), ({"uses"}, {"uses", "with"}, {"name", "run"}), job)
+                before.append(step["uses"].split("@")[0] if "uses" in step else "\n" + step["run"])
+            self.assertEqual(before, BEFORE[job], job)
 
     def test_every_action_of_the_release_is_pinned_to_a_commit_and_keeps_no_cache(self) -> None:
         off = {"astral-sh/setup-uv": "enable-cache", "actions/setup-node": "package-manager-cache"}
