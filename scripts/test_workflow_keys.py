@@ -204,8 +204,9 @@ class GoldenDispatch(unittest.TestCase):
         self.assertNotIn("if", self.job)
         for part in (self.job, *self.job["steps"]):
             self.assertNotIn("continue-on-error", part)
-        gate = self.job["steps"][1]
+        _, gate, changed, *_ = self.job["steps"]
         self.assertNotIn("if", gate)
+        self.assertEqual((changed["id"], "if" in changed), ("changed", False))  # it decides whether to tell the hub
         needed = {"APP_ID_IS_SET": "SEAM_BOT_APP_ID", "KEY_IS_SET": BOT_KEY, "HUB_IS_SET": HUB}
         self.assertEqual(gate["env"], {k: f"${{{{ secrets.{v} != '' }}}}" for k, v in needed.items()})
         for missing in (None, *needed):
@@ -220,6 +221,13 @@ class GoldenDispatch(unittest.TestCase):
         self.assertEqual(action(mint), MINT)
         self.assertEqual(ask["run"], AFTER_THE_TOKEN.lstrip("\n"))
         self.assertEqual(set(ask), {"name", "if", "env", "run"})
+        env = {
+            "GH_TOKEN": "${{ steps.token.outputs.token }}",
+            "OWNER": "${{ github.repository_owner }}",
+            "PATHS": "${{ steps.changed.outputs.reason }}",
+            "HUB_REPO": f"${{{{ secrets.{HUB} }}}}",
+        }
+        self.assertEqual(ask["env"], env)
         self.assertEqual((mint["if"], ask["if"]), ("steps.changed.outputs.dispatch == 'true'",) * 2)
 
 
