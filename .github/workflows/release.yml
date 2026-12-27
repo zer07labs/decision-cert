@@ -5,10 +5,13 @@ name: release
 #
 # check    the tag is on main, every package version equals it, and the test suite passes
 # build    makes the three packages and runs the fixtures through them; no key in this job
+# ask      asks the registry about every chosen package before the first upload
 # cargo, python, npm
-#          upload those same files. The upload step alone holds the key (secret CLOUDSMITH_PUBLISH_API_KEY of
-#          environment `cloudsmith`). It refuses a version the registry already has (an upload that broke
-#          off between two files is completed), and ends only when the registry serves the digests that were built.
+#          upload those same files, and end only when the registry serves the digests that were built
+#
+# Only the last step of `ask`, `cargo`, `python` and `npm` holds the key (secret CLOUDSMITH_PUBLISH_API_KEY of environment
+# `cloudsmith`). It refuses a tag that was moved since the run began, and a version the registry already has; an upload
+# that broke off between two files is completed. Every action, uv and twine are pinned.
 #
 # A failed upload never blocks the other two. To publish one package alone, re-run its failed job, or run this
 # workflow by hand on the tag (Actions -> release -> Run workflow, "Use workflow from": the tag) and pick it.
@@ -37,7 +40,7 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - name: the tag is on main and matches every package version
@@ -50,10 +53,14 @@ jobs:
           grep -qx "__version__ = \"$v\"" python/src/decision_cert/__init__.py
           grep -qx "version = \"$v\"" wasm/Cargo.toml
           test "$(jq -r .version wasm/npm/package.json)" = "$v"
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.100.1"
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          version: "0.14.0"
+          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+          enable-cache: false
       - name: the full test suite passes at the tag
         run: |
           (cd rust && cargo test --locked --all-features)
@@ -64,11 +71,15 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.100.1"
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          version: "0.14.0"
+          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+          enable-cache: false
       - name: the crate, and a fresh program built on it verifies the v1.4 fixtures
         run: |
           v="${GITHUB_REF_NAME#v}"; rb="$RUNNER_TEMP/rb-rs"
@@ -128,16 +139,17 @@ jobs:
           print(f"the built wheel {v}: {n} v1.4 fixtures agree with their verdicts")
           PY
       # The WebAssembly build, with the tool versions the CI `wasm` job pins (change them together).
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.100.0"
           targets: wasm32-unknown-unknown
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: wasm-pack@0.15.1,wasm-bindgen@0.2.130
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22.23.4"
+          package-manager-cache: false
       - name: the pinned tool versions
         run: |
           rustc --version | grep -F 'rustc 1.100.0 '
@@ -156,24 +168,47 @@ jobs:
           echo "decision-cert $v (npm): decision_cert_bg.wasm sha256 $d"
           { echo "### decision-cert $v, npm package"; echo; echo "\`decision_cert_bg.wasm\` sha256: \`$d\`"; } >> "$GITHUB_STEP_SUMMARY"
       - run: sha256sum packages/*
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: packages
           path: packages/
           if-no-files-found: error
 
-  cargo:
+  ask:
     needs: build
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 10
+    environment: cloudsmith
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: packages
+          path: packages
+      - name: the registry has none of the chosen packages in this version
+        id: ask
+        env:
+          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
+          TARGET: ${{ inputs.target || 'all' }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          scripts/tag_unmoved.sh
+          case "$TARGET" in all|cargo) python3 scripts/cloudsmith.py missing cargo "$v" "packages/decision-cert-$v.crate" ;; esac
+          case "$TARGET" in all|python) python3 scripts/cloudsmith.py missing python "$v" "packages/decision_cert-$v-py3-none-any.whl" "packages/decision_cert-$v.tar.gz" ;; esac
+          case "$TARGET" in all|npm) python3 scripts/cloudsmith.py missing npm "$v" "packages/decision-cert-$v.tgz" ;; esac
+
+  cargo:
+    needs: ask
     if: github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'cargo'
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 20
     environment: cloudsmith
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.100.1"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: packages
           path: packages
@@ -190,25 +225,33 @@ jobs:
         # --no-verify: the build job compiled this crate; here no dependency's code runs beside the key.
         run: |
           v="${GITHUB_REF_NAME#v}"
+          scripts/tag_unmoved.sh
           python3 scripts/cloudsmith.py missing cargo "$v" "packages/decision-cert-$v.crate"
           (cd rust && CARGO_REGISTRIES_ZER07LABS_TOKEN="Bearer $CLOUDSMITH_API_KEY" cargo publish --locked --no-verify --registry zer07labs)
           python3 scripts/cloudsmith.py stored cargo "$v" "packages/decision-cert-$v.crate"
 
   python:
-    needs: build
+    needs: ask
     if: github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'python'
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 20
     environment: cloudsmith
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          version: "0.14.0"
+          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+          enable-cache: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: packages
           path: packages
-      - name: twine, pinned with its dependencies
-        run: uv tool install --python 3.12 --exclude-newer 2026-12-20T00:00:00Z twine==7.0.0
+      - name: twine, with every package it needs held to a hash
+        run: |
+          uv venv -q --python 3.12 "$RUNNER_TEMP/twine"
+          uv pip install -q --python "$RUNNER_TEMP/twine" --require-hashes --only-binary :all: -r scripts/twine.txt
+          echo "$RUNNER_TEMP/twine/bin" >> "$GITHUB_PATH"
       - name: upload the sdist and wheel to Cloudsmith
         id: upload
         env:
@@ -216,22 +259,24 @@ jobs:
         run: |
           v="${GITHUB_REF_NAME#v}"
           files=("packages/decision_cert-$v-py3-none-any.whl" "packages/decision_cert-$v.tar.gz")
+          scripts/tag_unmoved.sh
           missing="$(python3 scripts/cloudsmith.py missing python "$v" "${files[@]}")"
           TWINE_USERNAME=token TWINE_PASSWORD="$CLOUDSMITH_API_KEY" twine upload --non-interactive --disable-progress-bar --repository-url https://python.cloudsmith.io/zer07labs/internal/ $missing
           python3 scripts/cloudsmith.py stored python "$v" "${files[@]}"
 
   npm:
-    needs: build
+    needs: ask
     if: github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'npm'
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 20
     environment: cloudsmith
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22.23.4"
-      - uses: actions/download-artifact@v4
+          package-manager-cache: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: packages
           path: packages
@@ -242,6 +287,7 @@ jobs:
         # npm reads the key from the environment through this file; the key itself is never written.
         run: |
           v="${GITHUB_REF_NAME#v}"
+          scripts/tag_unmoved.sh
           python3 scripts/cloudsmith.py missing npm "$v" "packages/decision-cert-$v.tgz"
           echo '//npm.cloudsmith.io/zer07labs/internal/:_authToken=${CLOUDSMITH_API_KEY}' > "$RUNNER_TEMP/npmrc"
           npm publish --ignore-scripts --userconfig "$RUNNER_TEMP/npmrc" --registry https://npm.cloudsmith.io/zer07labs/internal/ "./packages/decision-cert-$v.tgz"

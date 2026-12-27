@@ -214,8 +214,10 @@ jobs:
 
       - name: the release workflow uploads to Cloudsmith only, and its crate and Python uploads work
         run: |
-          uv tool install --python 3.12 --exclude-newer 2026-12-20T00:00:00Z twine==7.0.0
-          uv run --no-project --python 3.12 --with pyyaml==6.0.3 python scripts/test_release.py -v Rules Index Cargo Python
+          uv venv -q --python 3.12 "$RUNNER_TEMP/twine"
+          uv pip install -q --python "$RUNNER_TEMP/twine" --require-hashes --only-binary :all: -r scripts/twine.txt
+          export PATH="$RUNNER_TEMP/twine/bin:$PATH"
+          uv run --no-project --python 3.12 --with pyyaml==6.0.3 python scripts/test_release.py -v Rules Check Index Ask Cargo Python
 
   fixtures:
     # The manifest covers exactly the fixture files, and every hash matches.

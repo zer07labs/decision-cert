@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Tests of the release workflow: it can upload to the Cloudsmith registry only, and its uploads work.
 
-    uv run --no-project --with pyyaml python scripts/test_release.py [-v] [Rules] [Index] [Cargo] [Python] [Npm]
+    uv run --no-project --with pyyaml python scripts/test_release.py [-v] [GROUP...]
 
-Rules reads the workflows and the package metadata. Index tests scripts/cloudsmith.py. Cargo, Python and Npm build the
+Rules reads the workflows and the package metadata. Check runs the tag and version check on throwaway repositories,
+Index tests scripts/cloudsmith.py, Ask runs the questions before the first upload. Cargo, Python and Npm build the
 package and run the workflow's own upload step, word for word but for the host, against a local registry that asks
 for the key and checks digests. Cargo needs cargo, Python needs uv and twine, Npm needs npm and a built wasm/dist."""
 
@@ -34,11 +35,20 @@ RELEASE = WORKFLOWS["release.yml"]
 VERSION = re.search(r'^version = "(.+)"$', (ROOT / "rust/Cargo.toml").read_text(), re.M)[1]
 KEY = "test-key-of-the-stand-in"
 KINDS = ("cargo", "python", "npm")
+KEY_JOBS = ("ask", *KINDS)
 SECRET = "${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}"
-# The upload steps, word for word: the key is in their environment, so a new command there is a decision, made here too.
-UPLOAD = {
+# The steps that hold the key, word for word: a new command there is a decision, made here too.
+KEY_STEP = {
+    "ask": r"""
+v="${GITHUB_REF_NAME#v}"
+scripts/tag_unmoved.sh
+case "$TARGET" in all|cargo) python3 scripts/cloudsmith.py missing cargo "$v" "packages/decision-cert-$v.crate" ;; esac
+case "$TARGET" in all|python) python3 scripts/cloudsmith.py missing python "$v" "packages/decision_cert-$v-py3-none-any.whl" "packages/decision_cert-$v.tar.gz" ;; esac
+case "$TARGET" in all|npm) python3 scripts/cloudsmith.py missing npm "$v" "packages/decision-cert-$v.tgz" ;; esac
+""",
     "cargo": r"""
 v="${GITHUB_REF_NAME#v}"
+scripts/tag_unmoved.sh
 python3 scripts/cloudsmith.py missing cargo "$v" "packages/decision-cert-$v.crate"
 (cd rust && CARGO_REGISTRIES_ZER07LABS_TOKEN="Bearer $CLOUDSMITH_API_KEY" cargo publish --locked --no-verify --registry zer07labs)
 python3 scripts/cloudsmith.py stored cargo "$v" "packages/decision-cert-$v.crate"
@@ -46,19 +56,27 @@ python3 scripts/cloudsmith.py stored cargo "$v" "packages/decision-cert-$v.crate
     "python": r"""
 v="${GITHUB_REF_NAME#v}"
 files=("packages/decision_cert-$v-py3-none-any.whl" "packages/decision_cert-$v.tar.gz")
+scripts/tag_unmoved.sh
 missing="$(python3 scripts/cloudsmith.py missing python "$v" "${files[@]}")"
 TWINE_USERNAME=token TWINE_PASSWORD="$CLOUDSMITH_API_KEY" twine upload --non-interactive --disable-progress-bar --repository-url https://python.cloudsmith.io/zer07labs/internal/ $missing
 python3 scripts/cloudsmith.py stored python "$v" "${files[@]}"
 """,
     "npm": r"""
 v="${GITHUB_REF_NAME#v}"
+scripts/tag_unmoved.sh
 python3 scripts/cloudsmith.py missing npm "$v" "packages/decision-cert-$v.tgz"
 echo '//npm.cloudsmith.io/zer07labs/internal/:_authToken=${CLOUDSMITH_API_KEY}' > "$RUNNER_TEMP/npmrc"
 npm publish --ignore-scripts --userconfig "$RUNNER_TEMP/npmrc" --registry https://npm.cloudsmith.io/zer07labs/internal/ "./packages/decision-cert-$v.tgz"
 python3 scripts/cloudsmith.py stored npm "$v" "packages/decision-cert-$v.tgz"
 """,
 }
-
+# What stands before that step in its job: the actions, and the first command of each other step.
+BEFORE = {
+    "ask": ["actions/checkout", "actions/download-artifact"],
+    "cargo": ["actions/checkout", "dtolnay/rust-toolchain", "actions/download-artifact", "(cd rust && cargo package"],
+    "python": ["actions/checkout", "astral-sh/setup-uv", "actions/download-artifact", "uv venv -q --python 3.12"],
+    "npm": ["actions/checkout", "actions/setup-node", "actions/download-artifact"],
+}
 # A command that uploads a package, and where it must go. No other tool may upload one.
 CLOUDSMITH = {
     r"\bcargo\b[^\n;|&]*\bpublish\b": r"--registry zer07labs(?![\w-])",
@@ -68,8 +86,12 @@ CLOUDSMITH = {
 OTHERS = r"\b(uv|flit|poetry|hatch|pdm|maturin|pnpm|yarn|bun|wasm-pack)\b[^\n;|&]*\bpublish\b"
 
 
-def upload_step(kind: str) -> dict:
-    return next(s for s in RELEASE["jobs"][kind]["steps"] if s.get("id") == "upload")
+def key_step(job: str) -> dict:
+    return RELEASE["jobs"][job]["steps"][-1]
+
+
+def named_step(job: str, name: str) -> str:
+    return next(s["run"] for s in RELEASE["jobs"][job]["steps"] if s.get("name") == name)
 
 
 def steps():
@@ -106,8 +128,36 @@ class Rules(unittest.TestCase):
             self.assertNotRegex(code, r"upload\.pypi\.org|registry\.npmjs\.org", script)
 
     def test_the_steps_that_hold_the_key_run_these_commands_and_no_others(self) -> None:
-        for kind in KINDS:
-            self.assertEqual(upload_step(kind)["run"], UPLOAD[kind].lstrip("\n"))
+        for job in KEY_JOBS:
+            self.assertEqual(key_step(job)["run"], KEY_STEP[job].lstrip("\n"))
+
+    def test_only_known_steps_stand_before_the_key(self) -> None:
+        self.assertNotIn("env", RELEASE)
+        for job in KEY_JOBS:
+            body = RELEASE["jobs"][job]
+            before = [s.get("uses", s.get("run", "")) for s in body["steps"][:-1]]
+            self.assertEqual(len(before), len(BEFORE[job]), job)
+            for step, start in zip(before, BEFORE[job], strict=True):
+                self.assertTrue(step.startswith(start), f"{job}: {step}")
+            self.assertEqual(set(body) - {"if"}, {"needs", "runs-on", "timeout-minutes", "environment", "steps"}, job)
+
+    def test_every_action_of_the_release_is_pinned_to_a_commit_and_keeps_no_cache(self) -> None:
+        off = {"astral-sh/setup-uv": "enable-cache", "actions/setup-node": "package-manager-cache"}
+        for job, body in RELEASE["jobs"].items():
+            for step in body["steps"]:
+                if "uses" in step:
+                    self.assertRegex(step["uses"], r"^[\w-]+/[\w-]+@[0-9a-f]{40}$", job)
+                    action = step["uses"].split("@")[0]
+                    if action in off:
+                        self.assertIs(step["with"].get(off[action]), False, f"{job}: {action}")
+                    if action == "astral-sh/setup-uv":
+                        self.assertRegex(step["with"]["version"], r"^\d+\.\d+\.\d+$", job)
+                        self.assertRegex(step["with"]["checksum"], r"^[0-9a-f]{64}$", job)
+
+    def test_twine_is_installed_by_hash_only(self) -> None:
+        install = next(s["run"] for s in RELEASE["jobs"]["python"]["steps"] if "twine.txt" in s.get("run", ""))
+        self.assertIn("--require-hashes --only-binary :all: -r scripts/twine.txt", install)
+        self.assertRegex((ROOT / "scripts/twine.txt").read_text(), r"(?m)^twine==\d")
 
     def test_the_release_names_no_public_registry_and_asks_for_no_identity_token(self) -> None:
         code = re.sub(r"(?m)^\s*#.*$", "", (ROOT / ".github/workflows/release.yml").read_text())
@@ -127,13 +177,15 @@ class Rules(unittest.TestCase):
             for job, body in workflow["jobs"].items():
                 self.assertNotIn("uses", body, f"{name}: {job} calls another workflow, which these tests don't read")
         release = (ROOT / ".github/workflows/release.yml").read_text()
-        self.assertEqual((release.count("secrets."), release.count(SECRET)), (len(KINDS), len(KINDS)))
-        for kind in KINDS:
-            job = RELEASE["jobs"][kind]
-            self.assertEqual(upload_step(kind)["env"]["CLOUDSMITH_API_KEY"], SECRET)
-            self.assertEqual((job["environment"], job["needs"]), ("cloudsmith", "build"))
+        self.assertEqual((release.count("secrets."), release.count(SECRET)), (len(KEY_JOBS), len(KEY_JOBS)))
+        for job in KEY_JOBS:
+            self.assertEqual(key_step(job)["env"]["CLOUDSMITH_API_KEY"], SECRET)
+            needs = "build" if job == "ask" else "ask"
+            self.assertEqual(
+                (RELEASE["jobs"][job]["environment"], RELEASE["jobs"][job]["needs"]), ("cloudsmith", needs)
+            )
         with_environment = {job for job, body in RELEASE["jobs"].items() if "environment" in body}
-        self.assertEqual(with_environment, set(KINDS))
+        self.assertEqual(with_environment, set(KEY_JOBS))
 
     def test_only_a_tag_or_a_hand_started_run_releases_and_each_package_can_go_alone(self) -> None:
         on = RELEASE[True]  # YAML reads the key `on` as true
@@ -283,11 +335,69 @@ def sri(data: bytes) -> str:
     return "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
 
 
-class Upload:
-    """The upload step of one job, run in a copy of the repository against the stand-in."""
+def git(folder: Path, *args: str) -> str:
+    who = [
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.org",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "tag.gpgsign=false",
+    ]
+    r = subprocess.run(["git", "-C", str(folder), *who, *args], capture_output=True, text=True, check=True)
+    return r.stdout.strip()
+
+
+class Check(unittest.TestCase):
+    """The first step of `check`: a tag, on main, and the same version in every package."""
+
+    FILES = ("rust/Cargo.toml", "python/pyproject.toml", "python/src/decision_cert/__init__.py", "wasm/Cargo.toml",
+             "wasm/npm/package.json")  # fmt: skip
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        git(self.root, "init", "-q")
+        for f in self.FILES:
+            (self.root / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / f, self.root / f)
+        self.main = self.commit()
+        git(self.root, "update-ref", "refs/remotes/origin/main", self.main)
+
+    def commit(self) -> str:
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "x")
+        return git(self.root, "rev-parse", "HEAD")
+
+    def check(self, sha: str, tag: str = f"v{VERSION}", kind: str = "tag") -> int:
+        env = os.environ | {"GITHUB_REF_TYPE": kind, "GITHUB_REF": tag, "GITHUB_REF_NAME": tag, "GITHUB_SHA": sha}
+        script = named_step("check", "the tag is on main and matches every package version")
+        return subprocess.run(["bash", "-e", "-c", script], cwd=self.root, env=env, capture_output=True).returncode
+
+    def test_a_tag_on_main_with_equal_versions_passes(self) -> None:
+        self.assertEqual(self.check(self.main), 0)
+
+    def test_a_branch_or_a_commit_that_is_not_on_main_is_refused(self) -> None:
+        self.assertNotEqual(self.check(self.main, kind="branch"), 0)
+        self.assertNotEqual(self.check(self.commit()), 0)
+
+    def test_one_other_version_is_refused(self) -> None:
+        self.assertNotEqual(self.check(self.main, tag="v99.0.0"), 0)
+        for f in self.FILES:
+            with self.subTest(f):
+                text = (self.root / f).read_text()
+                (self.root / f).write_text(text.replace(VERSION, "99.0.0", 1))
+                self.assertNotEqual(self.check(self.main), 0)
+                (self.root / f).write_text(text)
+
+
+class KeyStep:
+    """The step of one job that holds the key, run in a copy of the repository against the stand-in."""
 
     kind: str
-    uploaded: list[str]
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -299,6 +409,12 @@ class Upload:
         )
         shutil.copytree(ROOT, cls.root, ignore=skip)
         (cls.root / "packages").mkdir()
+        cls.server = Path(cls.tmp.name, "owner/repo")  # the repository on the server, asked for the tag
+        cls.server.mkdir(parents=True)
+        git(cls.server, "init", "-q")
+        git(cls.server, "commit", "-q", "--allow-empty", "-m", "released")
+        cls.sha = git(cls.server, "rev-parse", "HEAD")
+        git(cls.server, "tag", f"v{VERSION}")
         cls.build()
 
     @classmethod
@@ -312,8 +428,8 @@ class Upload:
         self.addCleanup(self.registry.server_close)
         self.addCleanup(self.registry.shutdown)
 
-    def upload(self, key: str = KEY) -> subprocess.CompletedProcess[str]:
-        step = upload_step(self.kind)
+    def upload(self, key: str = KEY, sha: str = "", target: str = "all") -> subprocess.CompletedProcess[str]:
+        step = key_step(self.kind)
         script = (ROOT / "scripts/cloudsmith.py").read_text()
         script = re.sub(r"(?m)^TRIES, PAUSE = .*$", "TRIES, PAUSE = 3, 0", script)
         (self.root / "scripts/cloudsmith.py").write_text(self.registry.rewrite(script))
@@ -322,22 +438,26 @@ class Upload:
         }
         env |= {k: self.registry.rewrite(v) for k, v in step["env"].items()}
         env |= {"CLOUDSMITH_API_KEY": key, "GITHUB_REF_NAME": f"v{VERSION}", "RUNNER_TEMP": self.tmp.name}
+        env |= {"GITHUB_SERVER_URL": self.tmp.name, "GITHUB_REPOSITORY": "owner/repo", "GITHUB_SHA": sha or self.sha}
+        env |= {"TARGET": target}
         command = ["bash", "-e", "-c", self.registry.rewrite(step["run"])]
         r = subprocess.run(command, cwd=self.root, env=env, capture_output=True, text=True, timeout=300)
         self.assertNotIn(KEY, r.stdout + r.stderr)
         return r
 
-    def test_the_built_files_arrive_and_a_second_upload_is_refused(self) -> None:
-        r = self.upload()
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(sorted(self.registry.uploads), sorted(self.uploaded))
-        self.assertIn("published: ", r.stdout)
-        r = self.upload()
-        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn(
-            f"refused: {self.kind} decision-cert {VERSION} is already published with the bytes built", r.stderr
-        )
-        self.assertEqual(len(self.registry.uploads), len(self.uploaded))
+    def test_a_tag_that_moved_or_is_gone_stops_the_step(self) -> None:
+        tag = f"v{VERSION}"
+        self.addCleanup(git, self.server, "tag", "-f", tag, self.sha)
+        git(self.server, "tag", "-f", "-a", "-m", "annotated", tag, self.sha)
+        self.assertNotIn("refused: this run is of", self.upload().stderr)
+        self.registry.uploads.clear()
+        git(self.server, "commit", "-q", "--allow-empty", "-m", "later")
+        for move in (("-f", tag, "HEAD"), ("-f", "-a", "-m", "annotated", tag, "HEAD"), ("-d", tag)):
+            with self.subTest(move):
+                git(self.server, "tag", *move)
+                r = self.upload()
+                self.assertEqual((r.returncode, self.registry.uploads), (1, []), r.stdout + r.stderr)
+                self.assertIn(f"refused: this run is of {self.sha}", r.stderr)
 
     def test_a_wrong_or_missing_key_uploads_nothing(self) -> None:
         for key, why in (("wrong", "HTTP 401"), ("", "the secret does not reach this job")):
@@ -352,11 +472,55 @@ class Upload:
             self.assertEqual((r.returncode, self.registry.uploads), (2, []), r.stdout + r.stderr)
             self.assertIn(f"HTTP {status}", r.stderr)
 
+
+class Upload(KeyStep):
+    uploaded: list[str]
+
+    def test_the_built_files_arrive_and_a_second_upload_is_refused(self) -> None:
+        r = self.upload()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(sorted(self.registry.uploads), sorted(self.uploaded))
+        self.assertIn("published: ", r.stdout)
+        r = self.upload()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn(
+            f"refused: {self.kind} decision-cert {VERSION} is already published with the bytes built", r.stderr
+        )
+        self.assertEqual(len(self.registry.uploads), len(self.uploaded))
+
     def test_an_upload_that_the_registry_does_not_serve_fails(self) -> None:
         self.registry.lose_uploads = True
         r = self.upload()
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("was uploaded, but the registry does not serve it", r.stdout)
+
+
+class Ask(KeyStep, unittest.TestCase):
+    """Every chosen package is asked about before the first upload."""
+
+    kind = "ask"
+
+    @classmethod
+    def build(cls) -> None:
+        for name in (
+            "decision-cert-{}.crate",
+            "decision_cert-{}-py3-none-any.whl",
+            "decision_cert-{}.tar.gz",
+            "decision-cert-{}.tgz",
+        ):
+            (cls.root / "packages" / name.format(VERSION)).write_text("built here")
+
+    def test_one_version_that_exists_stops_all_and_leaves_the_others_free(self) -> None:
+        self.assertEqual(self.upload().returncode, 0)
+        for kind in KINDS:
+            files = self.registry.wheels if kind == "python" else self.registry.files[kind]
+            name = f"decision_cert-{VERSION}.tar.gz" if kind == "python" else VERSION
+            files[name] = b"another build"
+            for target in ("all", *KINDS):
+                with self.subTest(exists=kind, target=target):
+                    r = self.upload(target=target)
+                    self.assertEqual(r.returncode, int(target in ("all", kind)), r.stdout + r.stderr)
+            del files[name]
 
 
 class Cargo(Upload, unittest.TestCase):
@@ -367,6 +531,17 @@ class Cargo(Upload, unittest.TestCase):
     def build(cls) -> None:
         cls.sh("cargo", "package", "--locked", "--no-verify", cwd="rust")
         shutil.copy(cls.root / f"rust/target/package/decision-cert-{VERSION}.crate", cls.root / "packages")
+
+    def test_a_crate_that_packs_to_other_bytes_than_the_tested_one_stops_the_job(self) -> None:
+        script = named_step("cargo", "the crate packs to the bytes that were tested")
+        env = os.environ | {"GITHUB_REF_NAME": f"v{VERSION}"}
+        crate = self.root / f"packages/decision-cert-{VERSION}.crate"
+        tested = crate.read_bytes()
+        self.addCleanup(crate.write_bytes, tested)
+        for data, same in ((tested, True), (tested + b"x", False)):
+            crate.write_bytes(data)
+            r = subprocess.run(["bash", "-e", "-c", script], cwd=self.root, env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode == 0, same, r.stdout + r.stderr)
 
     def test_cargo_refuses_crates_io(self) -> None:
         command = ["cargo", "publish", "--dry-run", "--locked", "--no-verify", "--registry", "crates-io"]
