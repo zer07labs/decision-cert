@@ -37,6 +37,11 @@ HOLDERS = {
 # Every App token: its one repository and its exact rights. `contents: write` is the smallest right that GitHub accepts
 # for a repository_dispatch. The repository's name is a secret, see golden-dispatch.yml.
 TOKENS = {"golden-dispatch.yml notify-hub": (f"${{{{ secrets.{HUB} }}}}", {"contents": "write"})}
+# The environment that each job with a secret runs in: `bot` admits main, `cloudsmith` the release tags.
+ENVIRONMENTS = {
+    "golden-dispatch.yml notify-hub": "bot",
+    **{f"release.yml {job}": "cloudsmith" for job in ("ask", "cargo", "python", "npm")},
+}
 # The actions that a workflow with a secret may use, in any job, and the setting that turns off an action's cache.
 ACTIONS = {
     "actions/checkout": None,
@@ -67,6 +72,7 @@ WHOLE = re.compile(
     r"\$\{\{.*\bsecrets\b", re.I | re.S
 )  # what is left when the plain names are out: toJSON(secrets), ...
 EVERY = "EVERY SECRET"
+EVENTS = {"push", "workflow_dispatch"}  # a pull request and the merge queue run on refs that no environment admits
 
 
 def names(node: object) -> set[str]:
@@ -129,11 +135,19 @@ def faults(files: dict) -> list[str]:
         if workflow.get("permissions") != {"contents": "read"}:
             found.append(f"{file}: the workflow's own token may do more than read this repository")
     with_secret = {file for file, _, body in jobs(files) if names(body)}
+    for file in sorted(with_secret | {file for file, _, body in jobs(files) if body.get("environment")}):
+        on = files[file].get(True)  # YAML reads the key `on` as true
+        if {on} - EVENTS if isinstance(on, str) else set(on or ["none"]) - EVENTS:
+            found.append(
+                f"{file}: a workflow with a secret or an environment starts on another event than {sorted(EVENTS)}"
+            )
     for file, where, body in jobs(files):
         if "uses" in body or "secrets" in body:
             found.append(f"{where}: calls another workflow, which this test does not read")
         if "permissions" in body:
             found.append(f"{where}: changes the rights of the workflow's own token")
+        if names(body) and not body.get("environment"):
+            found.append(f"{where}: a job with a secret names no environment")
         if names({k: v for k, v in body.items() if k not in ("steps", "secrets")}):
             found.append(f"{where}: a secret on the job reaches every step")
         for number, step in enumerate(body.get("steps", []), 1):
@@ -171,6 +185,11 @@ class OurWorkflows(unittest.TestCase):
     def test_each_secret_stands_only_in_the_steps_on_the_list(self) -> None:
         self.assertEqual(holders(FILES), HOLDERS)
 
+    def test_each_job_with_a_secret_runs_in_its_environment(self) -> None:
+        named = {where: body["environment"] for _, where, body in jobs(FILES) if "environment" in body}
+        self.assertEqual(named, ENVIRONMENTS)
+        self.assertEqual(set(named), set(HOLDERS))
+
     def test_each_token_has_exactly_its_repository_and_rights(self) -> None:
         self.assertEqual(tokens(FILES), [(where, *token) for where, token in TOKENS.items()])
 
@@ -182,14 +201,36 @@ class GoldenDispatch(unittest.TestCase):
         on = FILES["golden-dispatch.yml"][True]  # YAML reads the key `on` as true
         self.assertEqual(on, {"push": {"branches": ["main"]}, "workflow_dispatch": {}})
 
+    def test_nothing_else_stands_around_the_token(self) -> None:
+        """Every setting of the workflow, the job and its five steps: another one is a decision, made here too."""
+        workflow = FILES["golden-dispatch.yml"]
+        self.assertEqual(set(workflow), {"name", True, "permissions", "jobs"})  # no concurrency, env or defaults
+        self.assertEqual(set(workflow["jobs"]), {"notify-hub"})
+        self.assertEqual(
+            {k: v for k, v in self.job.items() if k != "steps"},
+            {"runs-on": "blacksmith-4vcpu-ubuntu-2404", "timeout-minutes": 5, "environment": "bot"},
+        )
+        checkout, gate, changed, mint, ask = self.job["steps"]
+        self.assertEqual((set(checkout), action(checkout)), ({"uses"}, "actions/checkout"))
+        self.assertEqual(set(gate), {"name", "env", "run"})
+        self.assertEqual(set(changed), {"name", "id", "env", "run"})
+        self.assertEqual((changed["id"], changed["env"]), ("changed", {"BEFORE": "${{ github.event.before }}"}))
+        self.assertEqual((set(mint), mint["id"]), ({"name", "id", "if", "uses", "with"}, "token"))
+        self.assertEqual(
+            mint["with"],
+            {
+                "app-id": "${{ secrets.SEAM_BOT_APP_ID }}",
+                "private-key": f"${{{{ secrets.{BOT_KEY} }}}}",
+                "repositories": f"${{{{ secrets.{HUB} }}}}",
+                "permission-contents": "write",
+            },
+        )
+        for step in (gate, changed, ask):  # what a step writes there changes the commands of the steps after it
+            self.assertNotRegex(step["run"], r"(?i)GITHUB_(PATH|ENV)\b")
+
     def test_it_fails_when_a_secret_is_missing(self) -> None:
         """Nobody would tell the hub, and a skipped step in a green run would hide that."""
-        self.assertNotIn("if", self.job)
-        for part in (self.job, *self.job["steps"]):
-            self.assertNotIn("continue-on-error", part)
-        _, gate, changed, *_ = self.job["steps"]
-        self.assertNotIn("if", gate)
-        self.assertEqual((changed["id"], "if" in changed), ("changed", False))  # it decides whether to tell the hub
+        gate = self.job["steps"][1]
         needed = {"APP_ID_IS_SET": "SEAM_BOT_APP_ID", "KEY_IS_SET": BOT_KEY, "HUB_IS_SET": HUB}
         self.assertEqual(gate["env"], {k: f"${{{{ secrets.{v} != '' }}}}" for k, v in needed.items()})
         for missing in (None, *needed):
@@ -216,8 +257,9 @@ class GoldenDispatch(unittest.TestCase):
 
 class TheRules(unittest.TestCase):
     def found(self, step: dict | None = None, job: dict | None = None, top: dict | None = None) -> list[str]:
-        body = {"steps": [step] if step else []} | (job or {})
-        return faults({"new.yml": {"permissions": {"contents": "read"}, "jobs": {"j": body}} | (top or {})})
+        body = {"environment": "one", "steps": [step] if step else []} | (job or {})
+        new = {True: "push", "permissions": {"contents": "read"}, "jobs": {"j": body}}
+        return faults({"new.yml": new | (top or {})})
 
     def check(self, words: str, found: list[str]) -> None:
         with self.subTest(words):
@@ -255,6 +297,15 @@ class TheRules(unittest.TestCase):
         self.check("to an action", self.found({"uses": f"actions/checkout@{'a' * 40}", "with": key}))
         self.check("the App's key", self.found({"run": "x", "env": {"K": "${{ secrets.SEAM_BOT_PRIVATE_KEY }}"}}))
 
+    def test_a_secret_without_an_environment_or_on_another_event_is_found(self) -> None:
+        step = {"run": "x", "env": {"K": "${{ secrets.ONE }}"}}
+        for on in ("push", ["push"], {"push": None, "workflow_dispatch": {}}):
+            self.assertEqual(self.found(step, top={True: on}), [])
+        for on in ("pull_request", ["push", "merge_group"], {"pull_request_target": None}, None):
+            self.check("starts on another event", self.found(step, top={True: on}))
+        self.check("starts on another event", self.found(top={True: "merge_group"}))  # an environment, no secret
+        self.check("names no environment", self.found(step, job={"environment": None}))
+
     def test_a_token_of_the_workflow_that_writes_is_found(self) -> None:
         self.check("may do more", self.found(top={"permissions": {"contents": "read", "packages": "write"}}))
         self.check("may do more", self.found(top={"permissions": None}))
@@ -268,9 +319,9 @@ class TheRules(unittest.TestCase):
             "keeps a cache": {"uses": f"astral-sh/setup-uv@{pin}"},
             "a cache": {"uses": f"actions/setup-node@{pin}", "with": {"package-manager-cache": False, "cache": "npm"}},
         }.items():
-            beside = {"steps": [{"run": "x", "env": {"K": "${{ secrets.ONE }}"}}]}
-            files = {"new.yml": {"permissions": {"contents": "read"}, "jobs": {"j": {"steps": [step]}, "k": beside}}}
-            self.check(words, faults(files))
+            beside = {"environment": "one", "steps": [{"run": "x", "env": {"K": "${{ secrets.ONE }}"}}]}
+            new = {True: "push", "permissions": {"contents": "read"}, "jobs": {"j": {"steps": [step]}, "k": beside}}
+            self.check(words, faults({"new.yml": new}))
             self.assertEqual(self.found(step), [])  # no secret in that workflow
 
     def test_every_way_to_use_a_secret_is_seen(self) -> None:
