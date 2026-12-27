@@ -138,7 +138,9 @@ def faults(files: dict) -> list[str]:
     for file in sorted(with_secret | {file for file, _, body in jobs(files) if body.get("environment")}):
         on = files[file].get(True)  # YAML reads the key `on` as true
         if {on} - EVENTS if isinstance(on, str) else set(on or ["none"]) - EVENTS:
-            found.append(f"{file}: a workflow with a secret or an environment starts on another event than {sorted(EVENTS)}")
+            found.append(
+                f"{file}: a workflow with a secret or an environment starts on another event than {sorted(EVENTS)}"
+            )
     for file, where, body in jobs(files):
         if "uses" in body or "secrets" in body:
             found.append(f"{where}: calls another workflow, which this test does not read")
