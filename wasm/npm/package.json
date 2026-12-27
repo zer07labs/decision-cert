@@ -21,6 +21,9 @@
     "README.md",
     "LICENSE"
   ],
+  "publishConfig": {
+    "registry": "https://npm.cloudsmith.io/zer07labs/internal/"
+  },
   "engines": {
     "node": ">=18"
   }

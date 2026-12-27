@@ -15,6 +15,9 @@ A certificate describes a measured process. It never guarantees an outcome.
 npm install decision-cert
 ```
 
+Versions up to 0.11.1 are on npmjs.org. Later ones are in zer07 Labs' own registry, or built from the
+[repository](https://github.com/zer07labs/decision-cert#install).
+
 ## Verify a certificate
 
 ```js
@@ -109,16 +112,15 @@ RFC 9162 primitives `hashLeafBytes`, `verifyInclusionPath` and `verifyConsistenc
 
 ## Checking the package itself
 
-The release workflow records the SHA-256 of `decision_cert_bg.wasm` in its job summary and log, at
-publishing and again after installing the published version from npm, so you can pin the digest you
-audited:
+The release workflow records the SHA-256 of `decision_cert_bg.wasm` in its job summary and log, so you
+can pin the digest you audited:
 
 ```bash
 sha256sum node_modules/decision-cert/decision_cert_bg.wasm
 ```
 
-The package is published from the repository's release workflow with npm provenance. To run the
-repository's conformance fixtures through an installed copy:
+The package is published from the repository's release workflow; 0.9.1 to 0.11.1 on npmjs.org carry npm
+provenance. To run the repository's conformance fixtures through an installed copy:
 
 ```bash
 git clone https://github.com/zer07labs/decision-cert && cd decision-cert
