@@ -36,7 +36,11 @@ VERSION = re.search(r'^version = "(.+)"$', (ROOT / "rust/Cargo.toml").read_text(
 KEY = "test-key-of-the-stand-in"
 KINDS = ("cargo", "python", "npm")
 KEY_JOBS = ("ask", *KINDS)
-SECRET = "${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}"
+# Each job takes its key from its own environment: `ask` only reads the registry, so its key only reads.
+SECRET = {"ask": "${{ secrets.CLOUDSMITH_READ_API_KEY }}"} | dict.fromkeys(
+    KINDS, "${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}"
+)
+ENVIRONMENT = {"ask": "cloudsmith-read"} | dict.fromkeys(KINDS, "cloudsmith")
 # The steps that hold the key, word for word: a new command there is a decision, made here too.
 KEY_STEP = {
     "ask": r"""
@@ -158,7 +162,7 @@ class Rules(unittest.TestCase):
         for job in KEY_JOBS:
             step = key_step(job)
             self.assertEqual(step["run"], KEY_STEP[job].lstrip("\n"))
-            self.assertEqual(step["env"], {"CLOUDSMITH_API_KEY": SECRET} | KEY_ENV[job])
+            self.assertEqual(step["env"], {"CLOUDSMITH_API_KEY": SECRET[job]} | KEY_ENV[job])
             self.assertEqual(set(step), {"name", "id", "env", "run"}, job)
 
     def test_only_known_steps_stand_before_the_key(self) -> None:
@@ -197,24 +201,24 @@ class Rules(unittest.TestCase):
         for name, workflow in WORKFLOWS.items():
             self.assertNotIn("id-token", json.dumps(workflow, default=str), name)
 
-    def test_the_key_is_in_the_upload_steps_and_nowhere_else(self) -> None:
+    def test_each_key_is_in_its_steps_and_nowhere_else(self) -> None:
         for name, workflow in WORKFLOWS.items():
             text = (ROOT / ".github/workflows" / name).read_text()
             if name != "release.yml":
-                self.assertNotRegex(
-                    text, r"(?i)CLOUDSMITH_PUBLISH_API_KEY|environment:.*cloudsmith|name: *cloudsmith", name
-                )
+                self.assertNotRegex(text, r"(?i)CLOUDSMITH_\w*API_KEY|environment:.*cloudsmith|name: *cloudsmith", name)
             # Every secret is named: none by inherit, by index or all at once.
             self.assertNotRegex(text, r"secrets:|secrets\s*[\[)]", name)
             for job, body in workflow["jobs"].items():
                 self.assertNotIn("uses", body, f"{name}: {job} calls another workflow, which these tests don't read")
         release = (ROOT / ".github/workflows/release.yml").read_text()
-        self.assertEqual((release.count("secrets."), release.count(SECRET)), (len(KEY_JOBS), len(KEY_JOBS)))
+        self.assertEqual(
+            [release.count(s) for s in ("secrets.", SECRET["ask"], SECRET["cargo"])], [len(KEY_JOBS), 1, len(KINDS)]
+        )
         for job in KEY_JOBS:
-            self.assertEqual(key_step(job)["env"]["CLOUDSMITH_API_KEY"], SECRET)
+            self.assertEqual(key_step(job)["env"]["CLOUDSMITH_API_KEY"], SECRET[job])
             needs = "build" if job == "ask" else "ask"
             self.assertEqual(
-                (RELEASE["jobs"][job]["environment"], RELEASE["jobs"][job]["needs"]), ("cloudsmith", needs)
+                (RELEASE["jobs"][job]["environment"], RELEASE["jobs"][job]["needs"]), (ENVIRONMENT[job], needs)
             )
         with_environment = {job for job, body in RELEASE["jobs"].items() if "environment" in body}
         self.assertEqual(with_environment, set(KEY_JOBS))

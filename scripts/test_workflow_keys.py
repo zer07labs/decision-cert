@@ -29,7 +29,7 @@ HOLDERS = {
         "Mint a dispatch token from the org bot App": {"SEAM_BOT_APP_ID", BOT_KEY, HUB},
         "Ask the hub to re-run the cross-repo gate": {HUB},
     },
-    "release.yml ask": {"the registry has none of the chosen packages in this version": UPLOAD},
+    "release.yml ask": {"the registry has none of the chosen packages in this version": {"CLOUDSMITH_READ_API_KEY"}},
     "release.yml cargo": {"upload the crate to Cloudsmith": UPLOAD},
     "release.yml python": {"upload the sdist and wheel to Cloudsmith": UPLOAD},
     "release.yml npm": {"upload the npm package to Cloudsmith": UPLOAD},
@@ -37,10 +37,11 @@ HOLDERS = {
 # Every App token: its one repository and its exact rights. `contents: write` is the smallest right that GitHub accepts
 # for a repository_dispatch. The repository's name is a secret, see golden-dispatch.yml.
 TOKENS = {"golden-dispatch.yml notify-hub": (f"${{{{ secrets.{HUB} }}}}", {"contents": "write"})}
-# The environment that each job with a secret runs in: `bot` admits main, `cloudsmith` the release tags.
+# The environment that each job with a secret runs in: `bot` admits main, the other two the release tags.
 ENVIRONMENTS = {
     "golden-dispatch.yml notify-hub": "bot",
-    **{f"release.yml {job}": "cloudsmith" for job in ("ask", "cargo", "python", "npm")},
+    "release.yml ask": "cloudsmith-read",
+    **{f"release.yml {job}": "cloudsmith" for job in ("cargo", "python", "npm")},
 }
 # The actions that a workflow with a secret may use, in any job, and the setting that turns off an action's cache.
 ACTIONS = {
