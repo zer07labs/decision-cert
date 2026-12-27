@@ -17,7 +17,8 @@ Copy `fixtures/` with `fixtures/FIXTURES.sha256` (`v1.1/` to `v1.7/` with theirs
 
 ```bash
 set -e
-cd fixtures && sha256sum --strict -c FIXTURES.sha256
+cd fixtures
+sha256sum --strict -c FIXTURES.sha256
 for v in v1.1 v1.2 v1.3 v1.4 v1.5 v1.6 v1.7; do (cd "$v" && sha256sum --strict -c FIXTURES.sha256) || exit 1; done
 (cd v1.7-promotion && sha256sum --strict -c PROMOTION.sha256)
 ```
