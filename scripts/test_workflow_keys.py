@@ -201,14 +201,36 @@ class GoldenDispatch(unittest.TestCase):
         on = FILES["golden-dispatch.yml"][True]  # YAML reads the key `on` as true
         self.assertEqual(on, {"push": {"branches": ["main"]}, "workflow_dispatch": {}})
 
+    def test_nothing_else_stands_around_the_token(self) -> None:
+        """Every setting of the workflow, the job and its five steps: another one is a decision, made here too."""
+        workflow = FILES["golden-dispatch.yml"]
+        self.assertEqual(set(workflow), {"name", True, "permissions", "jobs"})  # no concurrency, env or defaults
+        self.assertEqual(set(workflow["jobs"]), {"notify-hub"})
+        self.assertEqual(
+            {k: v for k, v in self.job.items() if k != "steps"},
+            {"runs-on": "blacksmith-4vcpu-ubuntu-2404", "timeout-minutes": 5, "environment": "bot"},
+        )
+        checkout, gate, changed, mint, ask = self.job["steps"]
+        self.assertEqual((set(checkout), action(checkout)), ({"uses"}, "actions/checkout"))
+        self.assertEqual(set(gate), {"name", "env", "run"})
+        self.assertEqual(set(changed), {"name", "id", "env", "run"})
+        self.assertEqual((changed["id"], changed["env"]), ("changed", {"BEFORE": "${{ github.event.before }}"}))
+        self.assertEqual((set(mint), mint["id"]), ({"name", "id", "if", "uses", "with"}, "token"))
+        self.assertEqual(
+            mint["with"],
+            {
+                "app-id": "${{ secrets.SEAM_BOT_APP_ID }}",
+                "private-key": f"${{{{ secrets.{BOT_KEY} }}}}",
+                "repositories": f"${{{{ secrets.{HUB} }}}}",
+                "permission-contents": "write",
+            },
+        )
+        for step in (gate, changed, ask):  # what a step writes there changes the commands of the steps after it
+            self.assertNotRegex(step["run"], r"(?i)GITHUB_(PATH|ENV)\b")
+
     def test_it_fails_when_a_secret_is_missing(self) -> None:
         """Nobody would tell the hub, and a skipped step in a green run would hide that."""
-        self.assertNotIn("if", self.job)
-        for part in (self.job, *self.job["steps"]):
-            self.assertNotIn("continue-on-error", part)
-        _, gate, changed, *_ = self.job["steps"]
-        self.assertNotIn("if", gate)
-        self.assertEqual((changed["id"], "if" in changed), ("changed", False))  # it decides whether to tell the hub
+        gate = self.job["steps"][1]
         needed = {"APP_ID_IS_SET": "SEAM_BOT_APP_ID", "KEY_IS_SET": BOT_KEY, "HUB_IS_SET": HUB}
         self.assertEqual(gate["env"], {k: f"${{{{ secrets.{v} != '' }}}}" for k, v in needed.items()})
         for missing in (None, *needed):
