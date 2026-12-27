@@ -25,8 +25,9 @@ on:
   # unconditionally. Also useful in ops — "re-notify the hub now" after a bypassed or failed run.
   workflow_dispatch: {}
 
-# The dispatch is sent with a short-lived org-bot App token (the hub App has `contents: write`, which is
-# what POST /dispatches requires). The workflow's own token needs nothing beyond reading this checkout.
+# The dispatch is sent with a short-lived org-bot App token for the hub alone, with `contents: write` alone, which is
+# what POST /dispatches requires. The workflow's own token needs nothing beyond reading this checkout.
+# scripts/test_workflow_keys.py holds which step gets which secret, and what the token may do.
 permissions:
   contents: read
 
@@ -38,26 +39,25 @@ jobs:
   notify-hub:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      # `secrets` is not available in `if:`, so gate on a step output — same idiom as the hub workflow.
+      # A run on main must have all three secrets. Without one nobody would tell the hub, so it
+      # fails, also on a push that has nothing to tell. The step sees whether each is set, not its value.
       # The hub's repository name is the GOLDEN_HUB_REPO secret, not a literal here: this repo is public and
       # names no internal repository, and a secret is masked in the run logs where a variable is not.
-      - name: Gate on the org bot App
-        id: gate
+      - name: The secrets are there
         env:
-          APP_ID: ${{ secrets.SEAM_BOT_APP_ID }}
-          HUB_REPO: ${{ secrets.GOLDEN_HUB_REPO }}
+          APP_ID_IS_SET: ${{ secrets.SEAM_BOT_APP_ID != '' }}
+          KEY_IS_SET: ${{ secrets.SEAM_BOT_PRIVATE_KEY != '' }}
+          HUB_IS_SET: ${{ secrets.GOLDEN_HUB_REPO != '' }}
         run: |
-          if [ -n "$APP_ID" ] && [ -z "$HUB_REPO" ]; then
-            echo "::error title=golden-dispatch::the GOLDEN_HUB_REPO secret is unset — cannot notify the hub."
+          missing=""
+          [ "$APP_ID_IS_SET" = true ] || missing="$missing SEAM_BOT_APP_ID"
+          [ "$KEY_IS_SET" = true ] || missing="$missing SEAM_BOT_PRIVATE_KEY"
+          [ "$HUB_IS_SET" = true ] || missing="$missing GOLDEN_HUB_REPO"
+          if [ -n "$missing" ]; then
+            echo "::error title=golden-dispatch::cannot notify the hub, these secrets are not set:$missing"
             exit 1
-          fi
-          if [ -n "$APP_ID" ]; then
-            echo "ok=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ok=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=golden-dispatch::org bot App secrets unavailable (fork?) — not notifying the hub."
           fi
 
       # The watched path set is DERIVED FROM THE VENDORED MANIFEST, never hand-listed. A hand-maintained
@@ -66,7 +66,6 @@ jobs:
       # it means the filter cannot fall behind the manifest it is filtering for.
       - name: Did this push touch a golden-tracked path?
         id: changed
-        if: steps.gate.outputs.ok == 'true'
         env:
           BEFORE: ${{ github.event.before }}
         run: |
@@ -114,11 +113,12 @@ jobs:
       - name: Mint a dispatch token from the org bot App
         id: token
         if: steps.changed.outputs.dispatch == 'true'
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           app-id: ${{ secrets.SEAM_BOT_APP_ID }}
           private-key: ${{ secrets.SEAM_BOT_PRIVATE_KEY }}
           repositories: ${{ secrets.GOLDEN_HUB_REPO }}
+          permission-contents: write
 
       - name: Ask the hub to re-run the cross-repo gate
         if: steps.changed.outputs.dispatch == 'true'

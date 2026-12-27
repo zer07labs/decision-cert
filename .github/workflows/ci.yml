@@ -235,6 +235,9 @@ jobs:
           "$RUNNER_TEMP/base/bin/python" -c "import importlib.util as u, decision_cert; assert u.find_spec('numpy') is None"
           "$RUNNER_TEMP/base/bin/python" -m decision_cert verify demo/example/certificate.json --keys demo/example/trusted-keys.json --now 2026-11-07T00:00:00Z
 
+      - name: each secret stands in the one step that uses it, and each App token names its repository and rights
+        run: uv run --no-project --python 3.12 --with pyyaml==6.0.3 python scripts/test_workflow_keys.py -v
+
       - name: the release workflow uploads to Cloudsmith only, and its crate and Python uploads work
         run: |
           uv venv -q --python 3.12 "$RUNNER_TEMP/twine"
