@@ -79,7 +79,7 @@ certificate and its expiry.
 | [`docs/method.md`](docs/method.md) | the method explained: how the threshold is chosen, what the claim is, what the numbers describe, and the limits |
 | [`docs/model-risk.md`](docs/model-risk.md) | what a certificate gives a model validation (SR 11-7 headings), and what it does not |
 | [`docs/evidence-pack.md`](docs/evidence-pack.md) | the evidence pack format (`decision-evidence-pack.v1`): one tenant's certificates, trusted keys and measured cases with a hashed manifest, and `verify-pack`, which checks one |
-| [`plans/`](plans/) | the public roadmap |
+| [`docs/design/format-choices.md`](docs/design/format-choices.md) | why the v1.6 and v1.7 formats are the way they are, by the ids (`V16-3`) that the specs and the code cite |
 
 v1 to v1.5 are frozen, and verifiers accept all six. v1 and v1.1 have the same fields; v1.1
 changes one step of the issuing procedure (each test starts the threshold grid on its own cases) and

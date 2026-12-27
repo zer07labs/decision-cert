@@ -1,8 +1,7 @@
 # A transparency log for issued certificates (#28)
 
 > **Built.** Designed on the owner's go for design docs (2026-11-16), with the owner's answers to its
-> open questions recorded below ([Decided](#decided-owner-2026-11-17), 2026-11-17), and built under the
-> [build plan](../../plans/transparency-log-2026-11.md): the spec
+> open questions recorded below ([Decided](#decided-owner-2026-11-17), 2026-11-17), and built: the spec
 > [`decision-cert-inclusion.v1`](../../spec/decision-cert-inclusion.v1.md)
 > (**frozen** 2026-11-17), both verifiers, `fixtures/inclusion-v1/`, the issuer's bundling
 > and the reference log and witness. Where this design and the spec differ (the CLI command names and

@@ -107,3 +107,14 @@ order of its input. No field, count definition or verdict changes, and no earlie
 does not select labels and is not affected.
 Fixtures: `outcome-rule/outcome_rule_vectors.json` (the `one_event_same_second_*` vectors and
 `corrected_to_two_labels_in_one_second`)
+
+## 2026-12-27: where the reasons and the build plan went
+
+Concerns: "Owner review" of v1.6 and "Approval" of v1.7 (links to `DECISIONS.md`); the status paragraph of
+`decision-cert-inclusion.v1` (link to `plans/transparency-log-2026-11.md`)
+Kind: erratum
+Both files have left this repository, and the frozen texts keep their links. The reasons for the choices in v1.6 and
+v1.7 are in `docs/design/format-choices.md`, under the same ids (V16-1 onwards, V17-1 onwards). The build plan is
+finished; its design is `docs/design/transparency-log.md`. Neither file was normative, and nothing that a verifier or
+an issuer does changes.
+Fixtures: none
