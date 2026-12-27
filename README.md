@@ -132,9 +132,11 @@ v.id, v.threshold_for("north"), v.is_expired(datetime.now(UTC))
 
 ## Install
 
+Versions up to 0.11.1 are on crates.io, PyPI and npm, and stay there:
+
 ```toml
 # Cargo.toml
-decision-cert = "0.1"
+decision-cert = "0.11"
 ```
 
 ```bash
@@ -142,12 +144,18 @@ pip install decision-cert      # Python 3.12+, depends on rfc8785 and cryptograp
 npm install decision-cert      # Node.js: the Rust crate compiled to WebAssembly
 ```
 
-Releases are tagged `vX.Y.Z` on `main` and published from CI
-([`.github/workflows/release.yml`](.github/workflows/release.yml)). A git pin still works for
-unreleased commits:
+Later versions are tagged `vX.Y.Z` on `main` and published from CI
+([`.github/workflows/release.yml`](.github/workflows/release.yml)) to zer07 Labs' own package registry on
+Cloudsmith, which needs an access key. Without one, install a later version, or any commit, from this
+repository:
 
 ```toml
-decision-cert = { git = "https://github.com/zer07labs/decision-cert", rev = "<sha>" }
+decision-cert = { git = "https://github.com/zer07labs/decision-cert", tag = "vX.Y.Z" }
+```
+
+```bash
+pip install "decision-cert @ git+https://github.com/zer07labs/decision-cert@vX.Y.Z#subdirectory=python"
+wasm/build.sh && npm pack ./wasm/dist      # in a checkout of the tag; needs Rust and wasm-pack
 ```
 
 Working on this repository:
@@ -180,9 +188,9 @@ checks (`verifyBundle`, `verifyConsistency`, `applyPolicy`) return the CLI's ver
 
 An auditor can check the package before relying on it: CI runs every fixture set (v1 to v1.5 with
 their mutations, and inclusion-v1) through the WebAssembly build and compares each verdict with the
-crate's, and each release records the SHA-256 of `decision_cert_bg.wasm` in its workflow log, checked
-again after installing the published version from npm. Offline, with the repository and an installed
-copy:
+crate's, and each release records the SHA-256 of `decision_cert_bg.wasm` in its workflow log, and ends
+only when the registry serves the package that was built and tested. Offline, with the repository and
+an installed copy:
 
 ```bash
 sha256sum node_modules/decision-cert/decision_cert_bg.wasm

@@ -3,6 +3,13 @@
 All notable changes to this repository. The spec (`decision-certificate.v1`, `v1.1`, `v1.2`, `v1.3`, `v1.4`, `v1.5`, `v1.6` and `v1.7`, all
 frozen) is versioned separately; this log covers the crate, the verifiers, the fixtures and the docs.
 
+## Unreleased
+
+- **Releases go to Cloudsmith** (`release.yml`): the crate, the Python package and the npm package are uploaded to
+  zer07 Labs' own registry and no longer to crates.io, PyPI and npmjs.org. The versions there, up to 0.11.1, stay. The
+  README says how to install a later version from this repository. A version the registry already has is refused, and
+  each package can be published alone (`target`: `all`, `cargo`, `python` or `npm`). No code, spec or fixture change.
+
 ## 0.11.1 — unreleased (tag `v0.11.1` on the merge commit)
 
 An issuer correction and replay vectors; no spec, schema, verifier, verdict or existing fixture change from 0.11.0.

@@ -2,12 +2,14 @@
 name = "decision-cert"
 version = "0.11.1"
 edition = "2021"
+# Releases go to the zer07labs registry on Cloudsmith only (.github/workflows/release.yml); cargo refuses any other.
+publish = ["zer07labs"]
 description = "Verify and apply decision-certificate.v1: signed records of how a model's decisions were measured"
 license = "Apache-2.0"
 repository = "https://github.com/zer07labs/decision-cert"
 readme = "../README.md"
 homepage = "https://github.com/zer07labs/decision-cert"
-documentation = "https://docs.rs/decision-cert"
+documentation = "https://github.com/zer07labs/decision-cert/tree/main/docs"
 keywords = ["certificate", "calibration", "ed25519", "jcs", "verification"]
 categories = ["cryptography", "science"]
 # The conformance tests and the verdict example read ../fixtures, which is outside the package;

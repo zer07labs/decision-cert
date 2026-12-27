@@ -48,8 +48,9 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.100.1"
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
@@ -86,7 +87,7 @@ jobs:
     # The npm package `decision-cert`: the crate compiled to WebAssembly (wasm/), built with pinned tools,
     # then every fixture set (v1 to v1.5 with their mutations, and inclusion-v1) run through it in Node
     # and compared with the verdicts the Rust tests expect. The Rust crate is the oracle. The versions
-    # here are the release workflow's npm job's; change them together.
+    # here are the release workflow's build job's; change them together.
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 20
@@ -144,25 +145,29 @@ jobs:
           npm pack --dry-run --json > "$RUNNER_TEMP/pack.json"
           jq -r '.[0].files[].path' "$RUNNER_TEMP/pack.json" | LC_ALL=C sort | tee "$RUNNER_TEMP/files.txt"
           diff "$RUNNER_TEMP/files.txt" <(printf '%s\n' LICENSE README.md decision_cert.d.ts decision_cert.js decision_cert_bg.wasm decision_cert_bg.wasm.d.ts package.json | LC_ALL=C sort)
+      - name: the release workflow's npm upload works against a local stand-in for the registry
+        run: uv run --no-project --python 3.12 --with pyyaml==6.0.3 python scripts/test_release.py -v Npm
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           manifest-path: wasm/Cargo.toml
           command: check
 
   publish-readiness:
-    # Release readiness without publishing: the crate packages and dry-runs, the docs build as
-    # docs.rs builds them, the Python sdist and wheel build and pass metadata checks, and both
-    # packages carry the repository LICENSE.
+    # Release readiness without publishing: the crate packages, the docs build without warnings, the
+    # Python sdist and wheel build and pass metadata checks, both packages carry the repository LICENSE,
+    # and the release workflow's upload steps run against a local stand-in for the registry.
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-      - name: docs build as docs.rs does (warnings are errors)
+      - name: docs build (warnings are errors)
         working-directory: rust
         env:
           RUSTDOCFLAGS: -D warnings
@@ -178,14 +183,13 @@ jobs:
           cmp spec/decision-certificate.v1.5.schema.json python/src/decision_cert/issue/decision-certificate.v1.5.schema.json
           cmp spec/decision-certificate.v1.6.schema.json python/src/decision_cert/issue/decision-certificate.v1.6.schema.json
           cmp spec/decision-certificate.v1.7.schema.json python/src/decision_cert/issue/decision-certificate.v1.7.schema.json
-      - name: cargo package --list and cargo publish --dry-run
+      - name: cargo package --list and cargo package
         working-directory: rust
         run: |
-          if grep -q '^publish' Cargo.toml; then echo "Cargo.toml must not set publish"; exit 1; fi
           cargo package --list --locked | tee "$RUNNER_TEMP/files.txt"
           for f in README.md LICENSE src/lib.rs src/bin/decision-cert.rs; do grep -qx "$f" "$RUNNER_TEMP/files.txt"; done
           if grep -E '^(tests/|fixtures/|examples/)' "$RUNNER_TEMP/files.txt"; then echo "package carries tests or fixtures"; exit 1; fi
-          cargo publish --dry-run --locked
+          cargo package --locked
       - uses: astral-sh/setup-uv@v6
       - name: Python sdist and wheel build and pass metadata checks
         working-directory: python
@@ -207,6 +211,13 @@ jobs:
           uv pip install -q --python "$RUNNER_TEMP/base" "$RUNNER_TEMP"/dist/*.whl
           "$RUNNER_TEMP/base/bin/python" -c "import importlib.util as u, decision_cert; assert u.find_spec('numpy') is None"
           "$RUNNER_TEMP/base/bin/python" -m decision_cert verify demo/example/certificate.json --keys demo/example/trusted-keys.json --now 2026-11-07T00:00:00Z
+
+      - name: the release workflow uploads to Cloudsmith only, and its crate and Python uploads work
+        run: |
+          uv venv -q --python 3.12 "$RUNNER_TEMP/twine"
+          uv pip install -q --python "$RUNNER_TEMP/twine" --require-hashes --only-binary :all: -r scripts/twine.txt
+          export PATH="$RUNNER_TEMP/twine/bin:$PATH"
+          uv run --no-project --python 3.12 --with pyyaml==6.0.3 python scripts/test_release.py -v Rules Check Index Ask Cargo Python
 
   fixtures:
     # The manifest covers exactly the fixture files, and every hash matches.
@@ -312,7 +323,9 @@ jobs:
         working-directory: python
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
@@ -364,7 +377,9 @@ jobs:
         run: |
           sha256sum --strict -c DEMOS.sha256
           diff <(find . -name '*.json' | sed 's|^\./||' | LC_ALL=C sort) <(awk '{print $2}' DEMOS.sha256 | LC_ALL=C sort)
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust

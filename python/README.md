@@ -30,6 +30,9 @@ The Rust crate is the reference. This package passes the same conformance fixtur
 describes a measured process and never promises an outcome; see the
 [spec](https://github.com/zer07labs/decision-cert/blob/main/spec/decision-certificate.v1.2.md).
 
+Versions up to 0.11.1 are on PyPI; for later ones see
+[Install](https://github.com/zer07labs/decision-cert#install).
+
 ```bash
 pip install decision-cert
 python -m decision_cert verify cert.json --keys trusted-keys.json   # exit 0 / 1 / 2

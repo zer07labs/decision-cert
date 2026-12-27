@@ -1,15 +1,21 @@
 name: release
 
-# Publishes decision-cert to crates.io, PyPI and npm when the owner pushes a tag vX.Y.Z on main.
-# crates.io: the CRATES_IO_TOKEN repository secret. PyPI: trusted publishing (OIDC), no token;
-# the PyPI project trusts this repository, workflow `release.yml` and environment `pypi`.
-# npm: the NPM_TOKEN secret of environment `npm`, published with provenance (OIDC, `id-token: write`);
-# the package is the WebAssembly build in wasm/, built with the tool versions the CI `wasm` job pins.
+# Publishes decision-cert when a tag vX.Y.Z on main is pushed: the crate, the Python package and the npm
+# package, each to the zer07labs package registry on Cloudsmith. Nothing goes to crates.io, PyPI or npmjs.org.
 #
-# The three registries are separate jobs: a failure in one never blocks the others. To publish one
-# registry alone (e.g. PyPI once trusted publishing is set up, after crates.io went out), run this
-# workflow by hand on the tag (Actions -> release -> Run workflow, "Use workflow from": the tag)
-# and pick the target, or re-run just that failed job.
+# check    the tag is on main, every package version equals it, and the test suite passes
+# build    makes the three packages and runs the fixtures through them; no key in this job
+# ask      asks the registry about every chosen package before the first upload
+# cargo, python, npm
+#          upload those same files, and end only when the registry serves the digests that were built
+#
+# Only the last step of `ask`, `cargo`, `python` and `npm` holds the key (secret CLOUDSMITH_PUBLISH_API_KEY of environment
+# `cloudsmith`). It refuses a tag that was moved since the run began, and a version the registry already has; an upload
+# that broke off between two files is completed. Every action, uv and twine are pinned.
+#
+# A failed upload never blocks the other two. To publish one package alone, re-run its failed job, or run this
+# workflow by hand on the tag (Actions -> release -> Run workflow, "Use workflow from": the tag) and pick it.
+# scripts/test_release.py holds these rules and runs the upload steps against a local stand-in for the registry.
 
 on:
   push:
@@ -17,9 +23,9 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: Registry to publish to (run on a vX.Y.Z tag)
+        description: Package to publish (run on a vX.Y.Z tag)
         type: choice
-        options: [all, crates-io, pypi, npm]
+        options: [all, cargo, python, npm]
         default: all
 
 concurrency:
@@ -34,7 +40,7 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - name: the tag is on main and matches every package version
@@ -47,119 +53,69 @@ jobs:
           grep -qx "__version__ = \"$v\"" python/src/decision_cert/__init__.py
           grep -qx "version = \"$v\"" wasm/Cargo.toml
           test "$(jq -r .version wasm/npm/package.json)" = "$v"
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: astral-sh/setup-uv@v6
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.100.1"
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          version: "0.14.0"
+          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+          enable-cache: false
       - name: the full test suite passes at the tag
         run: |
           (cd rust && cargo test --locked --all-features)
           (cd python && uv sync --locked --python 3.12 && uv run pytest -q)
 
-  crates-io:
+  build:
     needs: check
-    if: github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'crates-io'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 15
-    environment: crates-io
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: cargo publish
-        working-directory: rust
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
-        run: cargo publish --locked
-
-  pypi:
-    needs: check
-    if: github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'pypi'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 15
-    environment: pypi
-    permissions:
-      contents: read
-      id-token: write  # trusted publishing
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - name: build sdist and wheel
-        working-directory: python
-        run: uv build --out-dir dist
-      - uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          packages-dir: python/dist
-
-  npm:
-    # The WebAssembly build, with the tool versions the CI `wasm` job pins (change them together); every
-    # fixture set runs through it before it is published. The .wasm's SHA-256 is in the job summary and
-    # log, and the readback checks the published file against it.
-    needs: check
-    if: github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'npm'
-    runs-on: ubuntu-24.04  # GitHub-hosted: npm accepts provenance only from GitHub-hosted runners
-    timeout-minutes: 20
-    environment: npm
-    permissions:
-      contents: read
-      id-token: write  # npm provenance
-    outputs:
-      wasm_sha256: ${{ steps.build.outputs.wasm_sha256 }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.100.0"
-          targets: wasm32-unknown-unknown
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-pack@0.15.1,wasm-bindgen@0.2.130
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22.23.4"
-          registry-url: https://registry.npmjs.org
-      - name: the pinned tool versions
-        run: |
-          rustc --version | grep -F 'rustc 1.100.0 '
-          test "$(wasm-pack --version)" = "wasm-pack 0.15.1"
-          test "$(wasm-bindgen --version)" = "wasm-bindgen 0.2.130"
-          test "$(node --version)" = "v22.23.4"
-      - name: build the package, and its .wasm's SHA-256
-        id: build
-        run: |
-          wasm/build.sh
-          d="$(sha256sum wasm/dist/decision_cert_bg.wasm | cut -d' ' -f1)"
-          echo "wasm_sha256=$d" >> "$GITHUB_OUTPUT"
-          echo "decision-cert ${GITHUB_REF_NAME#v} (npm): decision_cert_bg.wasm sha256 $d"
-          { echo "### decision-cert ${GITHUB_REF_NAME#v} on npm"; echo; echo "\`decision_cert_bg.wasm\` sha256: \`$d\`"; } >> "$GITHUB_STEP_SUMMARY"
-      - name: every fixture set through the package before it is published
-        run: node wasm/conformance.cjs wasm/dist fixtures
-      - name: npm publish
-        working-directory: wasm/dist
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public --provenance
-
-  readback:
-    # After the publishes: install the tagged version fresh from PyPI, crates.io and npm, with no
-    # repository source on the path, and check fixtures against their recorded verdicts.
-    needs: [crates-io, pypi, npm]
-    if: github.event_name == 'push'
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
-          node-version: "22.23.4"
-      - name: PyPI serves the version, and a fresh install verifies the v1.4 fixtures
+          toolchain: "1.100.1"
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          version: "0.14.0"
+          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+          enable-cache: false
+      - name: the crate, and a fresh program built on it verifies the v1.4 fixtures
+        run: |
+          v="${GITHUB_REF_NAME#v}"; rb="$RUNNER_TEMP/rb-rs"
+          mkdir packages
+          (cd rust && cargo package --locked)
+          cp "rust/target/package/decision-cert-$v.crate" packages/
+          tar -xzf "packages/decision-cert-$v.crate" -C "$RUNNER_TEMP"
+          cargo new -q --bin "$rb"
+          cat >> "$rb/Cargo.toml" <<TOML
+          decision-cert = { path = "$RUNNER_TEMP/decision-cert-$v" }
+          serde_json = "1"
+          TOML
+          cat > "$rb/src/main.rs" <<'RS'
+          use std::collections::BTreeMap;
+          fn main() {
+              let mut n = 0;
+              for path in std::env::args().skip(1) {
+                  let f: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+                  let keys: BTreeMap<String, String> = serde_json::from_value(f["keys"].clone()).unwrap();
+                  let got = decision_cert::verify(&f["certificate"], &keys).ok().map(|x| x.id);
+                  let want = f["valid"].as_bool().unwrap().then(|| f["certificate_id"].as_str().unwrap().to_string());
+                  assert_eq!(got, want, "{path}");
+                  n += 1;
+              }
+              assert!(n >= 84, "{n}");
+              println!("the packed crate: {n} v1.4 fixtures agree with their verdicts");
+          }
+          RS
+          (cd "$rb" && cargo run -q --release -- "$GITHUB_WORKSPACE"/fixtures/v1.4/*.json)
+      - name: the Python sdist and wheel, and a fresh install verifies the v1.4 fixtures
         run: |
           v="${GITHUB_REF_NAME#v}"; fx="$GITHUB_WORKSPACE/fixtures/v1.4"; rb="$RUNNER_TEMP/rb-py"
-          # Poll what uv installs from (the simple index), not the JSON API: the index can lag it.
-          uv venv -q "$rb"
-          for i in $(seq 1 40); do
-            uv pip install -q --python "$rb" --no-cache --refresh "decision-cert==$v" && break
-            [ "$i" = 40 ] && { echo "PyPI's index does not serve $v"; exit 1; }; sleep 15
-          done
+          (cd python && uv build --out-dir "$RUNNER_TEMP/dist")
+          cp "$RUNNER_TEMP/dist/decision_cert-$v.tar.gz" "$RUNNER_TEMP/dist/decision_cert-$v-py3-none-any.whl" packages/
+          uv venv -q --python 3.12 "$rb"
+          uv pip install -q --python "$rb" "packages/decision_cert-$v-py3-none-any.whl"
           cd "$RUNNER_TEMP" && "$rb/bin/python" -I - "$v" "$fx" <<'PY'
           import json, sys
           from pathlib import Path
@@ -180,52 +136,159 @@ jobs:
                   assert got is None, p.name
               n += 1
           assert n >= 84, n
-          print(f"decision-cert {v} from PyPI: {n} v1.4 fixtures agree with their verdicts")
+          print(f"the built wheel {v}: {n} v1.4 fixtures agree with their verdicts")
           PY
-      - name: crates.io serves the version, and a fresh build verifies the v1.4 fixtures
+      # The WebAssembly build, with the tool versions the CI `wasm` job pins (change them together).
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.100.0"
+          targets: wasm32-unknown-unknown
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+        with:
+          tool: wasm-pack@0.15.1,wasm-bindgen@0.2.130
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.23.4"
+          package-manager-cache: false
+      - name: the pinned tool versions
         run: |
-          v="${GITHUB_REF_NAME#v}"; rb="$RUNNER_TEMP/rb-rs"
-          cargo new -q --bin "$rb"
-          cat >> "$rb/Cargo.toml" <<TOML
-          decision-cert = "=$v"
-          serde_json = "1"
-          TOML
-          cat > "$rb/src/main.rs" <<'RS'
-          use std::collections::BTreeMap;
-          fn main() {
-              let mut n = 0;
-              for path in std::env::args().skip(1) {
-                  let f: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-                  let keys: BTreeMap<String, String> = serde_json::from_value(f["keys"].clone()).unwrap();
-                  let got = decision_cert::verify(&f["certificate"], &keys).ok().map(|x| x.id);
-                  let want = f["valid"].as_bool().unwrap().then(|| f["certificate_id"].as_str().unwrap().to_string());
-                  assert_eq!(got, want, "{path}");
-                  n += 1;
-              }
-              assert!(n >= 84, "{n}");
-              println!("decision-cert from crates.io: {n} v1.4 fixtures agree with their verdicts");
-          }
-          RS
-          for i in $(seq 1 40); do
-            (cd "$rb" && cargo update -q 2>/dev/null) && break
-            [ "$i" = 40 ] && { echo "crates.io does not serve $v"; exit 1; }; sleep 15
-          done
-          grep -A1 'name = "decision-cert"' "$rb/Cargo.lock"
-          (cd "$rb" && cargo run -q --release -- "$GITHUB_WORKSPACE"/fixtures/v1.4/*.json)
-      - name: npm serves the version, its .wasm is the one published, and a fresh install verifies the v1.5 fixtures
-        env:
-          WASM_SHA256: ${{ needs.npm.outputs.wasm_sha256 }}
+          rustc --version | grep -F 'rustc 1.100.0 '
+          test "$(wasm-pack --version)" = "wasm-pack 0.15.1"
+          test "$(wasm-bindgen --version)" = "wasm-bindgen 0.2.130"
+          test "$(node --version)" = "v22.23.4"
+      - name: the npm package and its .wasm's SHA-256, and a fresh install passes every fixture set
         run: |
           v="${GITHUB_REF_NAME#v}"; rb="$RUNNER_TEMP/rb-npm"
-          mkdir -p "$rb" && cd "$rb" && npm init -y >/dev/null
-          for i in $(seq 1 40); do
-            npm install -q --ignore-scripts --no-audit --no-fund --prefer-online "decision-cert@$v" && break
-            [ "$i" = 40 ] && { echo "npm does not serve $v"; exit 1; }; sleep 15
-          done
-          test "$(jq -r .version node_modules/decision-cert/package.json)" = "$v"
-          echo "npm dist.integrity: $(npm view "decision-cert@$v" dist.integrity)"
-          d="$(sha256sum node_modules/decision-cert/decision_cert_bg.wasm | cut -d' ' -f1)"
-          echo "decision-cert $v from npm: decision_cert_bg.wasm sha256 $d (built and published: $WASM_SHA256)"
-          test "$d" = "$WASM_SHA256"
-          { echo "### decision-cert $v from npm"; echo; echo "\`decision_cert_bg.wasm\` sha256: \`$d\`"; } >> "$GITHUB_STEP_SUMMARY"
-          node "$GITHUB_WORKSPACE/wasm/conformance.cjs" "$rb/node_modules/decision-cert" "$GITHUB_WORKSPACE/fixtures" v1.5
+          wasm/build.sh
+          npm pack ./wasm/dist --pack-destination packages
+          mkdir "$rb" && (cd "$rb" && npm init -y >/dev/null \
+            && npm install -q --ignore-scripts --no-audit --no-fund "$GITHUB_WORKSPACE/packages/decision-cert-$v.tgz")
+          node wasm/conformance.cjs "$rb/node_modules/decision-cert" fixtures
+          d="$(sha256sum "$rb/node_modules/decision-cert/decision_cert_bg.wasm" | cut -d' ' -f1)"
+          echo "decision-cert $v (npm): decision_cert_bg.wasm sha256 $d"
+          { echo "### decision-cert $v, npm package"; echo; echo "\`decision_cert_bg.wasm\` sha256: \`$d\`"; } >> "$GITHUB_STEP_SUMMARY"
+      - run: sha256sum packages/*
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: packages
+          path: packages/
+          if-no-files-found: error
+
+  ask:
+    needs: build
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 10
+    environment: cloudsmith
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: packages
+          path: packages
+      - name: the registry has none of the chosen packages in this version
+        id: ask
+        env:
+          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
+          TARGET: ${{ inputs.target || 'all' }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          scripts/tag_unmoved.sh
+          case "$TARGET" in all|cargo) python3 scripts/cloudsmith.py missing cargo "$v" "packages/decision-cert-$v.crate" ;; esac
+          case "$TARGET" in all|python) python3 scripts/cloudsmith.py missing python "$v" "packages/decision_cert-$v-py3-none-any.whl" "packages/decision_cert-$v.tar.gz" ;; esac
+          case "$TARGET" in all|npm) python3 scripts/cloudsmith.py missing npm "$v" "packages/decision-cert-$v.tgz" ;; esac
+
+  cargo:
+    needs: ask
+    if: github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'cargo'
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 20
+    environment: cloudsmith
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.100.1"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: packages
+          path: packages
+      - name: the crate packs to the bytes that were tested
+        run: |
+          (cd rust && cargo package --locked --no-verify)
+          cmp "rust/target/package/decision-cert-${GITHUB_REF_NAME#v}.crate" "packages/decision-cert-${GITHUB_REF_NAME#v}.crate"
+      - name: upload the crate to Cloudsmith
+        id: upload
+        env:
+          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
+          CARGO_REGISTRIES_ZER07LABS_INDEX: sparse+https://cargo.cloudsmith.io/zer07labs/internal/
+          CARGO_REGISTRIES_ZER07LABS_CREDENTIAL_PROVIDER: cargo:token
+        # --no-verify: the build job compiled this crate; here no dependency's code runs beside the key.
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          scripts/tag_unmoved.sh
+          python3 scripts/cloudsmith.py missing cargo "$v" "packages/decision-cert-$v.crate"
+          (cd rust && CARGO_REGISTRIES_ZER07LABS_TOKEN="Bearer $CLOUDSMITH_API_KEY" cargo publish --locked --no-verify --registry zer07labs)
+          python3 scripts/cloudsmith.py stored cargo "$v" "packages/decision-cert-$v.crate"
+
+  python:
+    needs: ask
+    if: github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'python'
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 20
+    environment: cloudsmith
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          version: "0.14.0"
+          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+          enable-cache: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: packages
+          path: packages
+      - name: twine, with every package it needs held to a hash
+        run: |
+          uv venv -q --python 3.12 "$RUNNER_TEMP/twine"
+          uv pip install -q --python "$RUNNER_TEMP/twine" --require-hashes --only-binary :all: -r scripts/twine.txt
+          echo "$RUNNER_TEMP/twine/bin" >> "$GITHUB_PATH"
+      - name: upload the sdist and wheel to Cloudsmith
+        id: upload
+        env:
+          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          files=("packages/decision_cert-$v-py3-none-any.whl" "packages/decision_cert-$v.tar.gz")
+          scripts/tag_unmoved.sh
+          missing="$(python3 scripts/cloudsmith.py missing python "$v" "${files[@]}")"
+          TWINE_USERNAME=token TWINE_PASSWORD="$CLOUDSMITH_API_KEY" twine upload --non-interactive --disable-progress-bar --repository-url https://python.cloudsmith.io/zer07labs/internal/ $missing
+          python3 scripts/cloudsmith.py stored python "$v" "${files[@]}"
+
+  npm:
+    needs: ask
+    if: github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'npm'
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 20
+    environment: cloudsmith
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.23.4"
+          package-manager-cache: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: packages
+          path: packages
+      - name: upload the npm package to Cloudsmith
+        id: upload
+        env:
+          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
+        # npm reads the key from the environment through this file; the key itself is never written.
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          scripts/tag_unmoved.sh
+          python3 scripts/cloudsmith.py missing npm "$v" "packages/decision-cert-$v.tgz"
+          echo '//npm.cloudsmith.io/zer07labs/internal/:_authToken=${CLOUDSMITH_API_KEY}' > "$RUNNER_TEMP/npmrc"
+          npm publish --ignore-scripts --userconfig "$RUNNER_TEMP/npmrc" --registry https://npm.cloudsmith.io/zer07labs/internal/ "./packages/decision-cert-$v.tgz"
+          python3 scripts/cloudsmith.py stored npm "$v" "packages/decision-cert-$v.tgz"

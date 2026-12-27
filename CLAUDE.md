@@ -4,8 +4,8 @@ The open `decision-certificate.v1`, `v1.1`, `v1.2`, `v1.3`, `v1.4`, `v1.5`, `v1.
 sidecar spec `decision-cert-inclusion.v1`, the Rust verifier crate (`rust/`), the Python verifier
 (`python/`), and the conformance fixtures. See [`README.md`](README.md).
 
-decision-cert depends on nothing else of ours. Consumers pin a released version (crates.io,
-PyPI and npm, all `decision-cert`) or a git revision. It holds no data and never calls a network service.
+decision-cert depends on nothing else of ours. Consumers pin a released version (up to 0.11.1 on
+crates.io, PyPI and npm, later ones on Cloudsmith only, all `decision-cert`) or a git revision. It holds no data and never calls a network service.
 
 ## Repo rules
 
@@ -27,7 +27,7 @@ PyPI and npm, all `decision-cert`) or a git revision. It holds no data and never
   Fixtures carry public keys and deterministic test signatures only.
 - **Public-facing.** Every file, commit message and PR is public; no internal project names.
 - **Merge commits, never squash.** Releases: the owner pushes tag `vX.Y.Z` on `main`;
-  `.github/workflows/release.yml` publishes. Never tag or publish from a session unasked.
+  `.github/workflows/release.yml` publishes to Cloudsmith, never to a public registry (`scripts/test_release.py`). Never tag or publish from a session unasked.
 
 ## Commands
 

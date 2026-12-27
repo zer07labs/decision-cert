@@ -5,7 +5,7 @@ edition = "2021"
 description = "The decision-cert verifier compiled to WebAssembly: the npm package `decision-cert`"
 license = "Apache-2.0"
 repository = "https://github.com/zer07labs/decision-cert"
-# Published to npm as `decision-cert` (wasm/npm/package.json), never to crates.io.
+# Released as the npm package `decision-cert` (wasm/npm/package.json), never as a crate.
 publish = false
 
 [lib]
