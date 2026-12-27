@@ -437,7 +437,7 @@ class KeyStep:
         cls.addClassCleanup(cls.tmp.cleanup)
         cls.root = Path(cls.tmp.name, "repo")
         skip = shutil.ignore_patterns(
-            "target", "fixtures", ".git", ".venv", "node_modules", "pkg", "packages", ".*cache"
+            "target", "fixtures", "docs", ".git", ".venv", "node_modules", "pkg", "packages", ".*cache"
         )
         shutil.copytree(ROOT, cls.root, ignore=skip)
         (cls.root / "packages").mkdir()
