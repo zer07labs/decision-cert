@@ -9,9 +9,10 @@ name: release
 # cargo, python, npm
 #          upload those same files, and end only when the registry serves the digests that were built
 #
-# Only the last step of `ask`, `cargo`, `python` and `npm` holds the key (secret CLOUDSMITH_PUBLISH_API_KEY of environment
-# `cloudsmith`). It refuses a tag that was moved since the run began, and a version the registry already has; an upload
-# that broke off between two files is completed. Every action, uv and twine are pinned.
+# Only the last step of `cargo`, `python` and `npm` holds the key that uploads (secret CLOUDSMITH_PUBLISH_API_KEY of
+# environment `cloudsmith`). The last step of `ask` holds a key that only reads (CLOUDSMITH_READ_API_KEY of environment
+# `cloudsmith-read`). Each of these steps refuses a tag that was moved since the run began, and a version the registry
+# already has; an upload that broke off between two files is completed. Every action, uv and twine are pinned.
 #
 # A failed upload never blocks the other two. To publish one package alone, re-run its failed job, or run this
 # workflow by hand on the tag (Actions -> release -> Run workflow, "Use workflow from": the tag) and pick it.
@@ -178,7 +179,7 @@ jobs:
     needs: build
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 10
-    environment: cloudsmith
+    environment: cloudsmith-read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -188,7 +189,7 @@ jobs:
       - name: the registry has none of the chosen packages in this version
         id: ask
         env:
-          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
+          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_READ_API_KEY }}
           TARGET: ${{ inputs.target || 'all' }}
         run: |
           v="${GITHUB_REF_NAME#v}"
