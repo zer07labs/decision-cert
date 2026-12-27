@@ -1,8 +1,8 @@
 # Format choices in v1.6 and v1.7, and their reasons
 
 This page says in short why the two sequential formats are the way they are, for a reader of the specs or the author
-of another verifier or issuer. The specs ([v1.6](../../spec/decision-certificate.v1.6.md),
-[v1.7](../../spec/decision-certificate.v1.7.md)) and their [errata](../../spec/ERRATA.md) are normative; where this
+of another verifier or issuer. The specs ([v1.6](../spec/decision-certificate.v1.6.md),
+[v1.7](../spec/decision-certificate.v1.7.md)) and their [errata](../spec/ERRATA.md) are normative; where this
 page differs from them, they are right. The ids (`V16-3`) are the ones that the specs, the changelog and the code
 comments cite. The specs cite them in a file `DECISIONS.md`, which this page replaces.
 
@@ -67,7 +67,7 @@ comments cite. The specs cite them in a file `DECISIONS.md`, which this page rep
 - **V16-33 (keys). One unit key per tenant, named by its id.** A key per attempt could not match a unit across
   attempts, and a key per subject would put a key store on the decision path. No key is destroyed on erasure.
 - **V16-33 and V16-34 (signers). Cloud key services sign the message as written.** AWS KMS and Google Cloud KMS were
-  each checked with real signatures; see [`interop/kms-ed25519/`](../../interop/kms-ed25519/).
+  each checked with real signatures; see [`interop/kms-ed25519/`](../interop/kms-ed25519/).
 
 ### After the statistics review (2026-11-30)
 
@@ -93,10 +93,10 @@ comments cite. The specs cite them in a file `DECISIONS.md`, which this page rep
 
 - **V16-35. Out-of-range inputs are refused, not computed.** The floor of 10⁻¹² on `alpha`, δ_c and `tail_level`, the
   refusal of dates past year 9999 and of a `:60` second, and the integer draw each close a place where two careful
-  implementations could disagree. Two things stay as they are: the prefix `"seam.gate.explore.v1"` is a fixed wire
+  implementations could disagree. Two things stay as they are: the salt commitment's prefix (v1.6 §1.7) is a fixed wire
   constant, and `realized_band` is the issuer's statement, not recomputed by a verifier.
 - **V16-36. Two labels of one source event in the same second contest the unit.** A tie-break by label or digest would
-  pick a truth that the evidence does not show ([erratum of 2026-12-20](../../spec/ERRATA.md)).
+  pick a truth that the evidence does not show ([erratum of 2026-12-20](../spec/ERRATA.md)).
 
 ## v1.7: challengers and the delta budget
 

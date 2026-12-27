@@ -12,7 +12,7 @@ Issuers that count same-second labels should move to 0.11.1, so their counts mat
   v1.6 §1.1's label-resolution contract (duplicates, reordering, provisional outcomes, corrections, disagreeing source
   events, adjudication, the horizon), for every system that selects a label to replay. The reference counter and the
   independent counter reproduce each one in every arrival order. No rule, verdict or existing fixture changes.
-- **Same-second labels** (`spec/ERRATA.md`, 2026-12-20; [V16-36](docs/design/format-choices.md)): two different settled labels of one source
+- **Same-second labels** (`spec/ERRATA.md`, 2026-12-20; [V16-36](docs/format-choices.md)): two different settled labels of one source
   event at its latest receipt second contest the unit. The reference counter let the last record read decide; it and the
   independent counter no longer depend on the order of the outcomes. Five vectors added. Every other count, and every
   verifier, is unchanged.
@@ -29,7 +29,7 @@ verdicts.
   (`standalone` or `challenger`), `sequential.challenger` (the champion cited by id, spec, attempt, pre-registration
   digest, experiment id, model release and expiry, and the declared `changes`) and `sequential.budget` (the account
   across attempts in parts per million, `delta` = `debit_ppm` ÷ 10⁶). Signed message: v1.6's with the context string
-  `decision-cert/certificate.v1.7`. Reasons: [V17-1 to V17-13](docs/design/format-choices.md).
+  `decision-cert/certificate.v1.7`. Reasons: [V17-1 to V17-13](docs/format-choices.md).
 - **Verifiers** (Rust, Python, WebAssembly): `verify_attempt` (v1.7 only) and `verify_promotion` (the challenger, its
   champion, `now`; a refusal is `NotPromotable` with its reason, except the challenger's own failure, returned as
   `verify_attempt` gives it), and their document forms (`verifyAttemptDocument`,
@@ -42,7 +42,7 @@ verdicts.
   signed certificate. Issuance of v1.7 from records is not part of this release.
 - **Cloud KMS signers**: `interop/kms-ed25519/gcp/` adds v1.6 certificates signed by a GCP Cloud KMS
   `EC_SIGN_ED25519` key (pure Ed25519, plus three cases refused as `BadSignature`; Cloud KMS has no Ed25519ph),
-  checked by `verify.sh` through the Rust, Python and WebAssembly verifiers ([V16-34](docs/design/format-choices.md)).
+  checked by `verify.sh` through the Rust, Python and WebAssembly verifiers ([V16-34](docs/format-choices.md)).
 
 ## 0.10.0 — 2026-11-30 (tag `v0.10.0`)
 
@@ -61,7 +61,7 @@ verdicts.
   - `explore_draws.json` gains a selection boundary at *r* = 51 and unit digest vectors. The Rust tests recompute
     both, the HMAC included.
   - The text now states the expected flow and environment form, says `snapshot_id` is opaque, and drops the
-    supported-signer list as a freeze condition. AWS KMS pure Ed25519 was checked with real signatures (`interop/kms-ed25519/`, [V16-33](docs/design/format-choices.md)).
+    supported-signer list as a freeze condition. AWS KMS pure Ed25519 was checked with real signatures (`interop/kms-ed25519/`, [V16-33](docs/format-choices.md)).
 - `ed25519-dalek` 3 (from 2), which brings `curve25519-dalek` 5.1 and clears RUSTSEC-2026-0620 (the AVX-512
   backend; this crate never enabled it, but the advisory covers every 4.x). No API, fixture or verdict change;
   `cargo deny check` passes for the crate and the wasm build.

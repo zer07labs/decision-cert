@@ -29,10 +29,13 @@ REFUSED = [
 ]
 ACCEPTED = [
     "README.md",
-    "docs/design/format-choices.md",
+    "docs/format-choices.md",
     "docs/planning.md",
+    "docs/PROGRESS.md.txt",
     "rust/src/plans.rs",
     "node_modules/x/DECISIONS.md",
+    "rust/target/x/PROGRESS.md",
+    "python/.venv/x/PROGRESS.md",
 ]
 
 

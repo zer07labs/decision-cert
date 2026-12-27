@@ -27,7 +27,7 @@ def main() -> int:
         print(f"plan or log file: {f!r}")
     if bad:
         print("Plans and logs are not kept in this repository. Remove the file; put what a reader of the specs or")
-        print("a user of the packages needs in docs/ (for a format's reasons: docs/design/format-choices.md).")
+        print("a user of the packages needs in docs/ (for a format's reasons: docs/format-choices.md).")
         return 1
     print(f"{len(files)} files, none is a plan or log file")
     return 0

@@ -192,7 +192,7 @@ def test_unclassifiable_counts_in_every_class() -> None:
 
 
 def test_stop_at_seven_day_span_by_hand() -> None:
-    """Hand derivation (spec v1.6 §1.6): hourly zero-error units cross at 90 (format choice V16-3), so the stop is fixed by
+    """Hand derivation (spec v1.6 §1.6): hourly zero-error units cross at 90 (V16-3), so the stop is fixed by
     the seven-day span: the unit at exactly 168 hours, the 169th."""
     assert not dc.crossed(89, 0, 0.05, 0.05) and dc.crossed(90, 0, 0.05, 0.05)
     e = _load(ROOT / "stop" / "stop_at_seven_day_span.json")["expect"]
