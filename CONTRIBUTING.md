@@ -19,6 +19,8 @@ other implementation to it. Changes are small and reviewed closely.
 - **No data.** No customer data, no model outputs, no private keys. Fixtures carry public keys and
   deterministic test signatures only.
 - **Everything here is public**, commit messages included.
+- **No plans or logs.** Build plans, progress logs and decision logs are not kept here; CI (`no-plan-files`) refuses
+  them. What a reader of the specs or a user of the packages needs goes into `docs/`.
 
 ## Workflow
 

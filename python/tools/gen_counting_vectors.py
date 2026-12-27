@@ -901,7 +901,7 @@ def stop_vectors() -> dict[str, dict[str, Any]]:
         rescored,
     )
     # the stop at the seven-day span, derived by hand: one zero-error selected unit an hour crosses at alpha 0.05,
-    # delta 0.05 after 90 units (DECISIONS V16-3), long before the window spans seven days; so the stop is the unit at
+    # delta 0.05 after 90 units (V16-3), long before the window spans seven days; so the stop is the unit at
     # exactly 168 hours, the first whose span is at least seven days
     span = attempt(cutoff=ts(24 * 60), enrollment_close=ts(24 * 30))
     hourly = [rec(d, f"h{i}", float(i)) for i, d in enumerate(unit_ids(True, 200, "dec:bank-a:loan-intake:h"))]

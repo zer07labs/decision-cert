@@ -812,7 +812,7 @@ mod tests {
 
     #[test]
     fn zero_errors_cross_where_the_review_simulated() {
-        // 90 records at delta 0.05 and 124 at 0.0125, alpha 0.05 (DECISIONS.md V16-3)
+        // 90 records at delta 0.05 and 124 at 0.0125, alpha 0.05 (docs/format-choices.md, V16-3)
         assert_eq!(crossed(89, 0, 0.05, 0.05), Some(false));
         assert_eq!(crossed(90, 0, 0.05, 0.05), Some(true));
         assert_eq!(crossed(123, 0, 0.05, 0.0125), Some(false));
