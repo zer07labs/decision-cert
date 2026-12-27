@@ -7,8 +7,8 @@ name: release
 # build    makes the three packages and runs the fixtures through them; no key in this job
 # cargo, python, npm
 #          upload those same files. The upload step alone holds the key (secret CLOUDSMITH_PUBLISH_API_KEY of
-#          environment `cloudsmith`). It refuses a version the registry already has, and ends only when the
-#          registry serves the files with the digests that were built.
+#          environment `cloudsmith`). It refuses a version the registry already has (an upload that broke
+#          off between two files is completed), and ends only when the registry serves the digests that were built.
 #
 # A failed upload never blocks the other two. To publish one package alone, re-run its failed job, or run this
 # workflow by hand on the tag (Actions -> release -> Run workflow, "Use workflow from": the tag) and pick it.
@@ -190,7 +190,7 @@ jobs:
         # --no-verify: the build job compiled this crate; here no dependency's code runs beside the key.
         run: |
           v="${GITHUB_REF_NAME#v}"
-          python3 scripts/cloudsmith.py absent cargo "$v"
+          python3 scripts/cloudsmith.py missing cargo "$v" "packages/decision-cert-$v.crate"
           (cd rust && CARGO_REGISTRIES_ZER07LABS_TOKEN="Bearer $CLOUDSMITH_API_KEY" cargo publish --locked --no-verify --registry zer07labs)
           python3 scripts/cloudsmith.py stored cargo "$v" "packages/decision-cert-$v.crate"
 
@@ -216,8 +216,8 @@ jobs:
         run: |
           v="${GITHUB_REF_NAME#v}"
           files=("packages/decision_cert-$v-py3-none-any.whl" "packages/decision_cert-$v.tar.gz")
-          python3 scripts/cloudsmith.py absent python "$v"
-          TWINE_USERNAME=token TWINE_PASSWORD="$CLOUDSMITH_API_KEY" twine upload --non-interactive --disable-progress-bar --repository-url https://python.cloudsmith.io/zer07labs/internal/ "${files[@]}"
+          missing="$(python3 scripts/cloudsmith.py missing python "$v" "${files[@]}")"
+          TWINE_USERNAME=token TWINE_PASSWORD="$CLOUDSMITH_API_KEY" twine upload --non-interactive --disable-progress-bar --repository-url https://python.cloudsmith.io/zer07labs/internal/ $missing
           python3 scripts/cloudsmith.py stored python "$v" "${files[@]}"
 
   npm:
@@ -242,7 +242,7 @@ jobs:
         # npm reads the key from the environment through this file; the key itself is never written.
         run: |
           v="${GITHUB_REF_NAME#v}"
-          python3 scripts/cloudsmith.py absent npm "$v"
+          python3 scripts/cloudsmith.py missing npm "$v" "packages/decision-cert-$v.tgz"
           echo '//npm.cloudsmith.io/zer07labs/internal/:_authToken=${CLOUDSMITH_API_KEY}' > "$RUNNER_TEMP/npmrc"
           npm publish --ignore-scripts --userconfig "$RUNNER_TEMP/npmrc" --registry https://npm.cloudsmith.io/zer07labs/internal/ "./packages/decision-cert-$v.tgz"
           python3 scripts/cloudsmith.py stored npm "$v" "packages/decision-cert-$v.tgz"

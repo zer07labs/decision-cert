@@ -35,6 +35,29 @@ VERSION = re.search(r'^version = "(.+)"$', (ROOT / "rust/Cargo.toml").read_text(
 KEY = "test-key-of-the-stand-in"
 KINDS = ("cargo", "python", "npm")
 SECRET = "${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}"
+# The upload steps, word for word: the key is in their environment, so a new command there is a decision, made here too.
+UPLOAD = {
+    "cargo": r"""
+v="${GITHUB_REF_NAME#v}"
+python3 scripts/cloudsmith.py missing cargo "$v" "packages/decision-cert-$v.crate"
+(cd rust && CARGO_REGISTRIES_ZER07LABS_TOKEN="Bearer $CLOUDSMITH_API_KEY" cargo publish --locked --no-verify --registry zer07labs)
+python3 scripts/cloudsmith.py stored cargo "$v" "packages/decision-cert-$v.crate"
+""",
+    "python": r"""
+v="${GITHUB_REF_NAME#v}"
+files=("packages/decision_cert-$v-py3-none-any.whl" "packages/decision_cert-$v.tar.gz")
+missing="$(python3 scripts/cloudsmith.py missing python "$v" "${files[@]}")"
+TWINE_USERNAME=token TWINE_PASSWORD="$CLOUDSMITH_API_KEY" twine upload --non-interactive --disable-progress-bar --repository-url https://python.cloudsmith.io/zer07labs/internal/ $missing
+python3 scripts/cloudsmith.py stored python "$v" "${files[@]}"
+""",
+    "npm": r"""
+v="${GITHUB_REF_NAME#v}"
+python3 scripts/cloudsmith.py missing npm "$v" "packages/decision-cert-$v.tgz"
+echo '//npm.cloudsmith.io/zer07labs/internal/:_authToken=${CLOUDSMITH_API_KEY}' > "$RUNNER_TEMP/npmrc"
+npm publish --ignore-scripts --userconfig "$RUNNER_TEMP/npmrc" --registry https://npm.cloudsmith.io/zer07labs/internal/ "./packages/decision-cert-$v.tgz"
+python3 scripts/cloudsmith.py stored npm "$v" "packages/decision-cert-$v.tgz"
+""",
+}
 
 
 def upload_step(kind: str) -> dict:
@@ -69,6 +92,20 @@ class Rules(unittest.TestCase):
                             seen += 1
         self.assertEqual(seen, 3)
 
+    def test_no_script_uploads(self) -> None:
+        scripts = {*ROOT.glob("*/*.sh"), *ROOT.glob("*/*/*.sh"), *ROOT.glob("scripts/*.py")} - {
+            Path(__file__).resolve()
+        }
+        self.assertIn(ROOT / "wasm/build.sh", scripts)
+        for script in scripts:
+            text = script.read_text().replace("\\\n", " ")
+            self.assertNotRegex(text, r"\b(cargo|npm|uv|\w+)\b[^\n;|&]*\s(publish|upload)\s+[-./\"'$]", script)
+            self.assertNotRegex(text, r"upload\.pypi\.org|registry\.npmjs\.org", script)
+
+    def test_the_steps_that_hold_the_key_run_these_commands_and_no_others(self) -> None:
+        for kind in KINDS:
+            self.assertEqual(upload_step(kind)["run"], UPLOAD[kind].lstrip("\n"))
+
     def test_the_release_names_no_public_registry_and_asks_for_no_identity_token(self) -> None:
         code = re.sub(r"(?m)^\s*#.*$", "", (ROOT / ".github/workflows/release.yml").read_text())
         self.assertNotRegex(code, r"crates\.io|crates-io|pypi\.org|npmjs|pypa/|CRATES_IO|NPM_TOKEN|PYPI")
@@ -76,10 +113,15 @@ class Rules(unittest.TestCase):
             self.assertNotIn("id-token", json.dumps(workflow, default=str), name)
 
     def test_the_key_is_in_the_upload_steps_and_nowhere_else(self) -> None:
-        for name in ("release.yml", "ci.yml"):
+        for name, workflow in WORKFLOWS.items():
             text = (ROOT / ".github/workflows" / name).read_text()
             count = len(KINDS) if name == "release.yml" else 0
-            self.assertEqual((text.count("secrets"), text.count(SECRET)), (count, count), name)
+            self.assertEqual((text.count("CLOUDSMITH_PUBLISH_API_KEY }}"), text.count(SECRET)), (count, count), name)
+            # Every secret is named: none by inherit, by index or all at once.
+            self.assertNotRegex(text, r"secrets:|secrets\s*[\[)]", name)
+            for job, body in workflow["jobs"].items():
+                self.assertNotIn("uses", body, f"{name}: {job} calls another workflow, which these tests don't read")
+        self.assertEqual((ROOT / ".github/workflows/release.yml").read_text().count("secrets."), len(KINDS))
         for kind in KINDS:
             job = RELEASE["jobs"][kind]
             self.assertEqual(upload_step(kind)["env"]["CLOUDSMITH_API_KEY"], SECRET)
@@ -118,6 +160,7 @@ class Registry(http.server.ThreadingHTTPServer):
         self.uploads: list[str] = []
         self.index_status = 200
         self.lose_uploads = False
+        self.refuse = ""  # an upload whose name ends so gets a 400
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
     @property
@@ -170,7 +213,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 for v, f in s.files["npm"].items()}})  # fmt: skip
         if self.path == "/dl/basic/zer07labs/internal/python/simple/decision-cert/":
             sha = {name: hashlib.sha256(f).hexdigest() for name, f in s.wheels.items()}
-            return self.answer(200, "".join(f"<a href='../../{n}#sha256={d}' rel='internal'>{n}</a>" for n, d in sha.items()))
+            return self.answer(
+                200, "".join(f"<a href='../../{n}#sha256={d}' rel='internal'>{n}</a>" for n, d in sha.items())
+            )
         self.answer(404)
 
     def body(self) -> bytes:
@@ -220,6 +265,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         files = self.server.wheels if kind == "python" else self.server.files[kind]
         if name in files:
             return self.answer(409, "already exists")
+        if self.server.refuse and name.endswith(self.server.refuse):
+            return self.answer(400, "refused")
         self.server.uploads.append(f"{kind} {name}")
         if not self.server.lose_uploads:
             files[name] = file
@@ -241,7 +288,9 @@ class Upload:
         cls.tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.tmp.cleanup)
         cls.root = Path(cls.tmp.name, "repo")
-        skip = shutil.ignore_patterns("target", "fixtures", ".git", ".venv", "node_modules", "pkg", "packages", ".*cache")
+        skip = shutil.ignore_patterns(
+            "target", "fixtures", ".git", ".venv", "node_modules", "pkg", "packages", ".*cache"
+        )
         shutil.copytree(ROOT, cls.root, ignore=skip)
         (cls.root / "packages").mkdir()
         cls.build()
@@ -262,7 +311,9 @@ class Upload:
         script = (ROOT / "scripts/cloudsmith.py").read_text()
         script = re.sub(r"(?m)^TRIES, PAUSE = .*$", "TRIES, PAUSE = 3, 0", script)
         (self.root / "scripts/cloudsmith.py").write_text(self.registry.rewrite(script))
-        env = {k: v for k, v in os.environ.items() if not re.match(r"(?i)cargo_regist|twine_|npm_config_|cloudsmith", k)}
+        env = {
+            k: v for k, v in os.environ.items() if not re.match(r"(?i)cargo_regist|twine_|npm_config_|cloudsmith", k)
+        }
         env |= {k: self.registry.rewrite(v) for k, v in step["env"].items()}
         env |= {"CLOUDSMITH_API_KEY": key, "GITHUB_REF_NAME": f"v{VERSION}", "RUNNER_TEMP": self.tmp.name}
         command = ["bash", "-e", "-c", self.registry.rewrite(step["run"])]
@@ -277,21 +328,23 @@ class Upload:
         self.assertIn("published: ", r.stdout)
         r = self.upload()
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn(f"refused: {self.kind} decision-cert {VERSION} is already published", r.stdout)
+        self.assertIn(
+            f"refused: {self.kind} decision-cert {VERSION} is already published with the bytes built", r.stderr
+        )
         self.assertEqual(len(self.registry.uploads), len(self.uploaded))
 
     def test_a_wrong_or_missing_key_uploads_nothing(self) -> None:
         for key, why in (("wrong", "HTTP 401"), ("", "the secret does not reach this job")):
             r = self.upload(key)
             self.assertEqual((r.returncode, self.registry.uploads), (2, []), r.stdout + r.stderr)
-            self.assertIn(why, r.stdout)
+            self.assertIn(why, r.stderr)
 
     def test_an_index_that_fails_stops_the_upload(self) -> None:
         for status in (404, 500, 302):
             self.registry.index_status = status
             r = self.upload()
             self.assertEqual((r.returncode, self.registry.uploads), (2, []), r.stdout + r.stderr)
-            self.assertIn(f"HTTP {status}", r.stdout)
+            self.assertIn(f"HTTP {status}", r.stderr)
 
     def test_an_upload_that_the_registry_does_not_serve_fails(self) -> None:
         self.registry.lose_uploads = True
@@ -324,6 +377,20 @@ class Python(Upload, unittest.TestCase):
     def build(cls) -> None:
         cls.sh("uv", "build", "--out-dir", "../packages", cwd="python")
 
+    def test_an_upload_that_broke_off_between_the_files_is_completed(self) -> None:
+        self.registry.refuse = ".tar.gz"
+        self.assertNotEqual(self.upload().returncode, 0)
+        self.assertEqual(self.registry.uploads, self.uploaded[:1])
+        self.registry.refuse = ""
+        r = self.upload()
+        self.assertEqual((r.returncode, self.registry.uploads), (0, self.uploaded), r.stdout + r.stderr)
+
+    def test_an_upload_that_broke_off_with_other_bytes_is_refused(self) -> None:
+        self.registry.wheels[self.uploaded[0].split()[1]] = b"another build"
+        r = self.upload()
+        self.assertEqual((r.returncode, self.registry.uploads), (1, []), r.stdout + r.stderr)
+        self.assertIn("with other bytes than those built here", r.stderr)
+
 
 class Npm(Upload, unittest.TestCase):
     kind = "npm"
@@ -348,7 +415,11 @@ class Index(unittest.TestCase):
         self.crate.write_bytes(b"built here")
 
     def ask(self, *answers: object, args: tuple[str, ...]) -> int:
-        with unittest.mock.patch.object(self.cs, "fetch", side_effect=answers), contextlib.redirect_stdout(io.StringIO()):
+        with (
+            unittest.mock.patch.object(self.cs, "fetch", side_effect=answers),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
             return self.cs.main(list(args))
 
     def test_a_version_is_matched_whole(self) -> None:
@@ -356,14 +427,14 @@ class Index(unittest.TestCase):
         wheel = f"<a href='../../decision_cert-1.2.30-py3-none-any.whl#sha256={'0' * 64}'>"
         npm = json.dumps({"versions": {"1.2.30": {"dist": {"integrity": "sha512-x"}}}})
         for kind, answer in (("cargo", crate), ("python", wheel), ("npm", npm)):
-            self.assertEqual(self.ask(answer, args=("absent", kind, "1.2.3")), 0)
-            self.assertEqual(self.ask(answer, args=("absent", kind, "1.2.30")), 1)
+            self.assertEqual(self.ask(answer, args=("missing", kind, "1.2.3", str(self.crate))), 0)
+            self.assertEqual(self.ask(answer, args=("missing", kind, "1.2.30", str(self.crate))), 1)
 
-    def test_an_unreadable_or_empty_index_is_never_absent(self) -> None:
+    def test_an_unreadable_or_empty_index_never_counts_as_missing(self) -> None:
         for kind in KINDS:
             for answer in ("", "<html>maintenance</html>", "{}", '{"versions": {}}'):
                 with self.subTest(kind=kind, answer=answer), self.assertRaises(self.cs.NoAnswer):
-                    self.ask(answer, args=("absent", kind, "1.2.3"))
+                    self.ask(answer, args=("missing", kind, "1.2.3", str(self.crate)))
 
     def test_stored_waits_for_the_index_and_refuses_other_bytes(self) -> None:
         args = ("stored", "cargo", "1.2.3", str(self.crate))

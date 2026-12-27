@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Ask the package registry which files it serves for a decision-cert version (.github/workflows/release.yml).
 
-    cloudsmith.py absent cargo|python|npm VERSION           exit 0 only when the registry does not have VERSION
+    cloudsmith.py missing cargo|python|npm VERSION FILE...  print the files that it does not serve yet
     cloudsmith.py stored cargo|python|npm VERSION FILE...   wait until it serves exactly these files, by digest
 
-Both read the index that an installer reads, with the key in CLOUDSMITH_API_KEY. Exit 1: the answer is no.
-Exit 2: the registry gave no usable answer, which never counts as "absent". Stdlib only."""
+`missing` refuses (exit 1) a version that is complete, or of which it serves any other bytes than these files; so
+only an upload that broke off between two files can be completed. Both read the index that an installer reads, with
+the key in CLOUDSMITH_API_KEY. Exit 2: the registry gave no usable answer, which never counts as "missing"."""
 
 import base64
 import hashlib
@@ -81,12 +82,22 @@ def digest(kind: str, file: Path) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
-def absent(kind: str, version: str) -> int:
+def missing(kind: str, version: str, files: list[Path]) -> int:
+    want = {f.name: digest(kind, f) for f in files}
     found = served(kind, version)
-    if found:
-        print(f"refused: {kind} decision-cert {version} is already published: {', '.join(sorted(found))}")
+    same = all(want.get(name) == d for name, d in found.items())
+    if found and (not same or found == want):
+        how = (
+            "with the bytes built here, nothing is left to upload" if same else "with other bytes than those built here"
+        )
+        names = ", ".join(sorted(found))
+        print(f"refused: {kind} decision-cert {version} is already published {how}: {names}", file=sys.stderr)
         return 1
-    print(f"{kind} decision-cert {version} is not published yet")
+    state = f"incomplete, it has only {', '.join(sorted(found))}" if found else "not published yet"
+    print(f"{kind} decision-cert {version} is {state}", file=sys.stderr)
+    for f in files:
+        if f.name not in found:
+            print(f)
     return 0
 
 
@@ -115,8 +126,8 @@ def stored(kind: str, version: str, files: list[Path]) -> int:
 
 def main(argv: list[str]) -> int:
     match argv:
-        case ["absent", kind, version] if kind in INDEX:
-            return absent(kind, version)
+        case ["missing", kind, version, _, *_] if kind in INDEX:
+            return missing(kind, version, [Path(f) for f in argv[3:]])
         case ["stored", kind, version, _, *_] if kind in INDEX:
             return stored(kind, version, [Path(f) for f in argv[3:]])
     print(__doc__, file=sys.stderr)
@@ -127,5 +138,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
     except NoAnswer as e:
-        print(f"no answer from the registry, nothing is assumed: {e}")
+        print(f"no answer from the registry, nothing is assumed: {e}", file=sys.stderr)
         sys.exit(2)
